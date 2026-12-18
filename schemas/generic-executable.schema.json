@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:nitropie:nitropod:generic.executable:1",
+  "title": "nitropod generic executable",
+  "type": "object",
+  "required": ["schema", "version", "name", "release", "metadata", "exec"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "nitropod.generic.executable" },
+    "version": { "const": 1 },
+    "name": { "type": "string", "minLength": 1 },
+    "release": { "type": "string", "minLength": 1 },
+    "metadata": {
+      "type": "object",
+      "required": ["displayName"],
+      "additionalProperties": false,
+      "properties": {
+        "displayName": { "type": "string", "minLength": 1 }
+      }
+    },
+    "exec": { "type": "string", "minLength": 1 }
+  }
+}

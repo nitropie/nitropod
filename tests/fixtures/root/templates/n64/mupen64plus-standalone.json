@@ -1,0 +1,36 @@
+{
+  "schema": "nitropod.generic.template",
+  "version": 1,
+  "id": "n64-mupen64plus-standalone",
+  "system": "n64",
+  "executable": {
+    "choices": ["mupen64plus@latest"],
+    "default": "mupen64plus@latest"
+  },
+  "args": ["--fullscreen", "%ROM%"],
+  "options": {
+    "gamemode": {
+      "type": { "enum": ["off", "on"] },
+      "default": "off",
+      "metadata": {
+        "label": "Game mode"
+      },
+      "apply": {
+        "on": [{ "action": "wrapWith", "tool": "gamemode@latest" }],
+        "off": []
+      }
+    }
+  },
+  "rules": [
+    {
+      "id": "gamemode_required",
+      "if": {
+        "path": "options.gamemode",
+        "equals": "on"
+      },
+      "requires": {
+        "tool": "gamemode@latest"
+      }
+    }
+  ]
+}

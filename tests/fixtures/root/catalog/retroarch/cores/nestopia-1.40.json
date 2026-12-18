@@ -1,0 +1,11 @@
+{
+  "schema": "nitropod.retroarch.core",
+  "version": 1,
+  "name": "nestopia",
+  "release": "1.40",
+  "metadata": {
+    "displayName": "Nintendo - NES / Famicom (Nestopia UE)"
+  },
+  "library": "/opt/nitropie/cores/nestopia_libretro.so",
+  "options": []
+}

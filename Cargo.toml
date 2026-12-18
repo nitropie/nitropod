@@ -1,0 +1,14 @@
+[package]
+name = "nitropod"
+version = "0.1.0"
+edition = "2021"
+description = "Nitropie launch option configurator"
+license = "GPL-3.0-only"
+
+[lib]
+name = "nitropod"
+path = "src/lib.rs"
+
+[[bin]]
+name = "nitropod"
+path = "src/main.rs"

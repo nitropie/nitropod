@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:nitropie:nitropod:tool:1",
+  "title": "nitropod tool",
+  "type": "object",
+  "required": ["schema", "version", "name", "release", "exec"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "nitropod.tool" },
+    "version": { "const": 1 },
+    "name": { "type": "string", "minLength": 1 },
+    "release": { "type": "string", "minLength": 1 },
+    "exec": { "type": "string", "minLength": 1 }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "schema": "nitropod.retroarch.core",
+  "version": 1,
+  "name": "quicknes",
+  "release": "1.0.0",
+  "metadata": {
+    "displayName": "Nintendo - NES / Famicom (QuickNES)"
+  },
+  "library": "/opt/nitropie/cores/quicknes_libretro.so",
+  "options": []
+}

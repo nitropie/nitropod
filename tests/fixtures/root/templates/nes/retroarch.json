@@ -1,0 +1,50 @@
+{
+  "schema": "nitropod.retroarch.template",
+  "version": 1,
+  "id": "nes-retroarch",
+  "system": "nes",
+  "distribution": {
+    "choices": ["retroarch@latest"],
+    "default": "retroarch@latest"
+  },
+  "config": {
+    "exposed": ["video_threaded"],
+    "fixed": {
+      "run_ahead_enabled": "true",
+      "run_ahead_frames": "1",
+      "audio_latency": "32",
+      "savefile_directory": "~/saves/nes",
+      "savestate_directory": "~/saves/nes"
+    }
+  },
+  "cores": {
+    "choices": ["fceumm@latest", "nestopia@latest", "quicknes@latest"],
+    "default": "fceumm@latest",
+    "perCore": {
+      "fceumm": { "exposed": ["fceumm_game_genie"], "fixed": {} },
+      "nestopia": { "exposed": [], "fixed": {} },
+      "quicknes": { "exposed": [], "fixed": {} }
+    }
+  },
+  "systemFiles": [
+    {
+      "slot": "gamegenie",
+      "linkName": "gamegenie.nes",
+      "required": false,
+      "choices": ["gamegenie-rom"],
+      "default": null
+    }
+  ],
+  "rules": [
+    {
+      "id": "game_genie_rom_required",
+      "if": {
+        "path": "coreOptions.fceumm.fceumm_game_genie",
+        "equals": "enabled"
+      },
+      "requires": {
+        "path": "systemFiles.gamegenie"
+      }
+    }
+  ]
+}

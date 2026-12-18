@@ -1,0 +1,9 @@
+{
+  "schema": "",
+  "version": 1,
+  "uuid": "0f1e2d3c-4b5a-5c6d-8e7f-000000000098",
+  "name": "empty-schema",
+  "origin": "user",
+  "template": "nes-retroarch",
+  "selection": {}
+}

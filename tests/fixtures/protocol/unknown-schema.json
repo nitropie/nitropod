@@ -1,0 +1,6 @@
+{
+  "schema": "nitropie.configurator.option-set",
+  "version": 1,
+  "system": "nes",
+  "components": {}
+}

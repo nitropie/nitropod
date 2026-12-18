@@ -1,0 +1,10 @@
+{
+  "schema": "nitropod.generic.executable",
+  "version": 1,
+  "name": "mupen64plus",
+  "release": "2.6.0",
+  "metadata": {
+    "displayName": "Mupen64Plus (standalone)"
+  },
+  "exec": "/opt/nitropie/bin/mupen64plus"
+}

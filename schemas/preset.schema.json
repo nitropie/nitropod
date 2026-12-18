@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:nitropie:nitropod:preset:1",
+  "title": "nitropod preset",
+  "type": "object",
+  "required": [
+    "schema",
+    "version",
+    "uuid",
+    "name",
+    "origin",
+    "template",
+    "selection"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "nitropod.preset" },
+    "version": { "const": 1 },
+    "uuid": { "type": "string", "minLength": 1 },
+    "name": { "type": "string", "minLength": 1 },
+    "origin": { "enum": ["device", "user"] },
+    "aliases": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "template": { "type": "string", "minLength": 1 },
+    "selection": {
+      "type": "object",
+      "additionalProperties": { "type": ["string", "null"] }
+    }
+  }
+}

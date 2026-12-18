@@ -1,0 +1,13 @@
+{
+  "schema": "nitropod.system",
+  "version": 1,
+  "system": "nes",
+  "templates": ["nes-retroarch"],
+  "presets": [
+    "0f1e2d3c-4b5a-5c6d-8e7f-000000000001",
+    "0f1e2d3c-4b5a-5c6d-8e7f-000000000002",
+    "0f1e2d3c-4b5a-5c6d-8e7f-000000000003",
+    "0f1e2d3c-4b5a-5c6d-8e7f-000000000004"
+  ],
+  "systemDefault": "0f1e2d3c-4b5a-5c6d-8e7f-000000000001"
+}

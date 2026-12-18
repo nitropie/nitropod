@@ -1,0 +1,27 @@
+{
+  "schema": "nitropod.retroarch.distribution",
+  "version": 1,
+  "name": "retroarch",
+  "release": "1.21.0",
+  "metadata": {
+    "distributionName": "RetroArch",
+    "semver": "1.21.0",
+    "releasedAt": "2025-04-29",
+    "gitRepo": "https://github.com/libretro/RetroArch",
+    "gitCommitSha1": "..."
+  },
+  "exec": "/opt/nitropie/bin/retroarch",
+  "baseConfig": "/opt/nitropie/base/retroarch.cfg",
+  "config": [
+    {
+      "key": "video_threaded",
+      "origin": "manual",
+      "type": { "enum": ["true", "false"] },
+      "default": "false",
+      "metadata": {
+        "label": "Threaded Video",
+        "category": "video"
+      }
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+# Imported JSON schemas and fixture goldens stay byte-identical to their source.
+schemas/
+tests/fixtures/

@@ -1,0 +1,8 @@
+{
+  "schema": "nitropod.system",
+  "version": 1,
+  "system": "n64",
+  "templates": ["n64-mupen64plus-standalone"],
+  "presets": ["0f1e2d3c-4b5a-5c6d-8e7f-000000000005"],
+  "systemDefault": "0f1e2d3c-4b5a-5c6d-8e7f-000000000005"
+}

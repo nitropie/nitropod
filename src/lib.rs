@@ -1,0 +1,52 @@
+//! Nitropie launch option configurator framework.
+
+pub mod cli;
+pub mod document;
+pub mod evaluation;
+pub mod generic;
+pub mod handler;
+pub mod json;
+pub mod launch;
+pub mod protocol;
+pub mod repair;
+pub mod retroarch;
+pub mod root;
+pub mod schema;
+
+pub use cli::{error_json, run_cli, CliError, EXIT_CONFIG};
+pub use document::{
+    Action, Aliases, CatalogRef, ChoiceSet, Condition, ConfigExposure, CoreChoices, CoreMetadata,
+    DistributionMetadata, DocumentError, DocumentKind, ExecutableMetadata, GenericExecutable,
+    GenericTemplate, IdKind, OptionDef, OptionMetadata, OptionOrigin, Presentation,
+    PresentationRow, Preset, PresetOrigin, RefKind, RetroarchCore, RetroarchDistribution,
+    RetroarchTemplate, Rule, RuleConsequence, SelectionPath, SelectionValue, SetKeyTarget,
+    SystemFile, SystemFileMetadata, SystemFileSlot, SystemFiles, SystemIndex, TemplateOption, Tool,
+    ValueType, ALIASES_SCHEMA_ID, GENERIC_EXECUTABLE_SCHEMA_ID, GENERIC_TEMPLATE_SCHEMA_ID,
+    PRESENTATION_SCHEMA_ID, PRESET_SCHEMA_ID, RETROARCH_CORE_SCHEMA_ID,
+    RETROARCH_DISTRIBUTION_SCHEMA_ID, RETROARCH_TEMPLATE_SCHEMA_ID, SYSTEM_FILES_SCHEMA_ID,
+    SYSTEM_SCHEMA_ID, TOOL_SCHEMA_ID,
+};
+pub use evaluation::{
+    evaluate, validate_candidate, validate_preset, validate_preset_json, CandidatePreset,
+    EffectiveConfig, Evaluation, EvaluationError, Fix, Problem, ProblemKind, ResolvedSelection,
+    RuleViolation, ValidationReport, ValidationStatus,
+};
+pub use generic::GenericHandler;
+pub use handler::{handler_for, Handler, HandlerError, LaunchFile, LaunchLink, LaunchPlan};
+pub use json::Json;
+pub use launch::{build_argv, LaunchError, LaunchRuntime};
+pub use protocol::{options_document, presets_document, repair_document, validate_document};
+pub use repair::{repair_preset, RepairResult};
+pub use retroarch::RetroarchHandler;
+pub use root::{Root, TemplateRef};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn error_json_matches_schema() {
+        let value = error_json("usage", "bad arguments");
+        schema::validate_schema("error", &value).expect("error must match its schema");
+    }
+}

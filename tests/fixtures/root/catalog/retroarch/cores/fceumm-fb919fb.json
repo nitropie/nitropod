@@ -1,0 +1,28 @@
+{
+  "schema": "nitropod.retroarch.core",
+  "version": 1,
+  "name": "fceumm",
+  "release": "fb919fb",
+  "metadata": {
+    "displayName": "Nintendo - NES / Famicom (FCEUmm)",
+    "corename": "FCEUmm",
+    "license": "GPL-2.0-or-later",
+    "authors": ["FCEU Team", "CaH4e3"],
+    "gitRepo": "https://github.com/libretro/libretro-fceumm",
+    "gitCommitSha1": "fb919fb6fa881aaa6279b765d480220579e5c606"
+  },
+  "library": "/opt/nitropie/cores/fceumm_libretro.so",
+  "supportedExtensions": ["nes", "fds", "unf", "unif", "zip", "7z"],
+  "options": [
+    {
+      "key": "fceumm_game_genie",
+      "origin": "manual",
+      "type": { "enum": ["disabled", "enabled"] },
+      "default": "disabled",
+      "metadata": {
+        "label": "Game Genie Add-On",
+        "category": "system"
+      }
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "schema": "nitropod.tool",
+  "version": 1,
+  "name": "gamemode",
+  "release": "1.8.2",
+  "exec": "/opt/nitropie/bin/gamemoderun"
+}

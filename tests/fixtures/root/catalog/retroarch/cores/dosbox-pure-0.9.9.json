@@ -1,0 +1,26 @@
+{
+  "schema": "nitropod.retroarch.core",
+  "version": 1,
+  "name": "dosbox-pure",
+  "release": "0.9.9",
+  "metadata": {
+    "displayName": "DOS (DOSBox-Pure)"
+  },
+  "library": "/opt/nitropie/cores/dosbox_pure_libretro.so",
+  "options": [
+    {
+      "key": "nitropod_mount_drive",
+      "origin": "manual",
+      "type": { "enum": ["C:", "A:", "D:"] },
+      "default": "C:",
+      "metadata": {
+        "label": "Mount the ZIP as"
+      },
+      "apply": {
+        "C:": [],
+        "A:": [{ "action": "contentSuffix", "suffix": "#A" }],
+        "D:": [{ "action": "contentSuffix", "suffix": "#D" }]
+      }
+    }
+  ]
+}

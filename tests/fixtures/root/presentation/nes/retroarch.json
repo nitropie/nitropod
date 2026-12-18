@@ -1,0 +1,38 @@
+{
+  "schema": "nitropod.presentation",
+  "version": 1,
+  "template": "nes-retroarch",
+  "rows": [
+    {
+      "path": "core",
+      "label": "Emulator core"
+    },
+    {
+      "path": "config.video_threaded",
+      "label": "Threaded video",
+      "widget": "switch",
+      "on": "true",
+      "off": "false",
+      "group": "Video"
+    },
+    {
+      "path": "coreOptions.fceumm.fceumm_game_genie",
+      "label": "Lock-on Game Genie",
+      "widget": "switch",
+      "on": "enabled",
+      "off": "disabled",
+      "group": "Cheats"
+    },
+    {
+      "path": "systemFiles.gamegenie",
+      "label": "Game Genie ROM",
+      "values": {
+        "gamegenie-rom": "Game Genie (1990)",
+        "null": "None"
+      }
+    }
+  ],
+  "errors": {
+    "game_genie_rom_required": "Lock-on Game Genie needs the Game Genie ROM."
+  }
+}

@@ -1,0 +1,26 @@
+# Cargo build output
+/target/
+
+# rustfmt backups
+**/*.rs.bk
+
+# Profiling and coverage output
+*.profraw
+*.profdata
+/perf.data*
+
+# Nix build results
+result*
+
+# Editor and OS files
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+
+# devenv and git-hooks
+.devenv*
+devenv.local.nix
+devenv.local.yaml
+.pre-commit-config.yaml

@@ -1,0 +1,19 @@
+{
+  "schema": "nitropod.aliases",
+  "version": 1,
+  "distributions": {
+    "retroarch": { "latest": "1.21.0" }
+  },
+  "cores": {
+    "fceumm": { "latest": "fb919fb" },
+    "dosbox-pure": { "latest": "0.9.9" },
+    "nestopia": { "latest": "1.40" },
+    "quicknes": { "latest": "1.0.0" }
+  },
+  "executables": {
+    "mupen64plus": { "latest": "2.6.0" }
+  },
+  "tools": {
+    "gamemode": { "latest": "1.8.2" }
+  }
+}

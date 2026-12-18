@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:nitropie:nitropod:system:1",
+  "title": "nitropod system index",
+  "type": "object",
+  "required": [
+    "schema",
+    "version",
+    "system",
+    "templates",
+    "presets",
+    "systemDefault"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "nitropod.system" },
+    "version": { "const": 1 },
+    "system": { "type": "string", "minLength": 1 },
+    "templates": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "presets": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "systemDefault": { "type": "string", "minLength": 1 }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "schema": "nitropod.preset",
+  "version": 1,
+  "uuid": "0f1e2d3c-4b5a-5c6d-8e7f-000000000002",
+  "name": "fceumm-gamegenie",
+  "origin": "device",
+  "aliases": ["lr-fceumm-gamegenie"],
+  "template": "nes-retroarch",
+  "selection": {
+    "coreOptions.fceumm.fceumm_game_genie": "enabled",
+    "systemFiles.gamegenie": "gamegenie-rom"
+  }
+}

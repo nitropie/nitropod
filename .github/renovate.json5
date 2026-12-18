@@ -1,0 +1,33 @@
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: ["github>nitropie/devenv//renovate-config.json5"],
+
+  cargo: {
+    enabled: true,
+    branchPrefix: "renovate/cargo-",
+    semanticCommitScope: "deps",
+  },
+
+  nix: {
+    enabled: true,
+    branchPrefix: "renovate/nix-",
+    semanticCommitScope: "deps",
+  },
+
+  packageRules: [
+    {
+      matchManagers: ["cargo"],
+      semanticCommitScope: "deps",
+      addLabels: ["dep/source:cargo"],
+    },
+    {
+      matchManagers: ["nix"],
+      semanticCommitScope: "deps",
+      addLabels: ["dep/source:nix"],
+    },
+    {
+      matchDatasources: ["crate"],
+      addLabels: ["dep/source:cargo"],
+    },
+  ],
+}

@@ -1,0 +1,13 @@
+{
+  "schema": "nitropie.option-set",
+  "version": 1,
+  "system": "nes",
+  "components": {
+    "retroarch": {
+      "version": 1,
+      "values": {
+        "retroarch.video_threaded": false
+      }
+    }
+  }
+}

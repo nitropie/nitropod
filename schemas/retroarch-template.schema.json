@@ -1,0 +1,196 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:nitropie:nitropod:retroarch.template:1",
+  "title": "nitropod RetroArch template",
+  "type": "object",
+  "required": [
+    "schema",
+    "version",
+    "id",
+    "system",
+    "distribution",
+    "config",
+    "cores",
+    "systemFiles",
+    "rules"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "nitropod.retroarch.template" },
+    "version": { "const": 1 },
+    "id": { "type": "string", "minLength": 1 },
+    "system": { "type": "string", "minLength": 1 },
+    "distribution": {
+      "type": "object",
+      "required": ["choices", "default"],
+      "additionalProperties": false,
+      "properties": {
+        "choices": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "default": { "type": "string", "minLength": 1 }
+      }
+    },
+    "config": {
+      "type": "object",
+      "required": ["exposed", "fixed"],
+      "additionalProperties": false,
+      "properties": {
+        "exposed": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "fixed": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    },
+    "cores": {
+      "type": "object",
+      "required": ["choices", "default", "perCore"],
+      "additionalProperties": false,
+      "properties": {
+        "choices": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "default": { "type": "string", "minLength": 1 },
+        "perCore": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["exposed", "fixed"],
+            "additionalProperties": false,
+            "properties": {
+              "exposed": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "fixed": {
+                "type": "object",
+                "additionalProperties": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "systemFiles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["slot", "linkName", "required", "choices", "default"],
+        "additionalProperties": false,
+        "properties": {
+          "slot": { "type": "string", "minLength": 1 },
+          "linkName": { "type": "string", "minLength": 1 },
+          "required": { "type": "boolean" },
+          "choices": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "default": { "type": ["string", "null"], "minLength": 1 }
+        }
+      }
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["id", "if", "requires"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "if": {
+                "type": "object",
+                "required": ["path", "equals"],
+                "additionalProperties": false,
+                "properties": {
+                  "path": { "type": "string", "minLength": 1 },
+                  "equals": { "type": "string" }
+                }
+              },
+              "when": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["path", "equals"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "path": { "type": "string", "minLength": 1 },
+                    "equals": { "type": "string" }
+                  }
+                }
+              },
+              "requires": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "required": ["path"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "path": { "type": "string", "minLength": 1 }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "required": ["tool"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "tool": { "type": "string", "minLength": 1 }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["id", "if", "implies"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "if": {
+                "type": "object",
+                "required": ["path", "equals"],
+                "additionalProperties": false,
+                "properties": {
+                  "path": { "type": "string", "minLength": 1 },
+                  "equals": { "type": "string" }
+                }
+              },
+              "when": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["path", "equals"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "path": { "type": "string", "minLength": 1 },
+                    "equals": { "type": "string" }
+                  }
+                }
+              },
+              "implies": {
+                "type": "object",
+                "required": ["path", "equals"],
+                "additionalProperties": false,
+                "properties": {
+                  "path": { "type": "string", "minLength": 1 },
+                  "equals": { "type": "string" }
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

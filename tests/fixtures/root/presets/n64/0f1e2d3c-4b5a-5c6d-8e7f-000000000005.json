@@ -1,0 +1,13 @@
+{
+  "schema": "nitropod.preset",
+  "version": 1,
+  "uuid": "0f1e2d3c-4b5a-5c6d-8e7f-000000000005",
+  "name": "mupen64plus",
+  "origin": "device",
+  "aliases": ["lr-mupen64plus"],
+  "template": "n64-mupen64plus-standalone",
+  "selection": {
+    "executable": "mupen64plus@latest",
+    "options.gamemode": "off"
+  }
+}

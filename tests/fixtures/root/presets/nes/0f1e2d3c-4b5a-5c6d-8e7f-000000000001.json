@@ -1,0 +1,12 @@
+{
+  "schema": "nitropod.preset",
+  "version": 1,
+  "uuid": "0f1e2d3c-4b5a-5c6d-8e7f-000000000001",
+  "name": "fceumm",
+  "origin": "device",
+  "aliases": ["lr-fceumm"],
+  "template": "nes-retroarch",
+  "selection": {
+    "core": "fceumm@fb919fb"
+  }
+}

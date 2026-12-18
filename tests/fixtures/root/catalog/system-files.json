@@ -1,0 +1,20 @@
+{
+  "schema": "nitropod.system-files",
+  "version": 1,
+  "files": [
+    {
+      "id": "gamegenie-rom",
+      "path": "/opt/nitropie/system/gamegenie.nes",
+      "metadata": {
+        "name": "Game Genie add-on cartridge"
+      }
+    },
+    {
+      "id": "fds-bios",
+      "path": "/opt/nitropie/system/fdsbios.nes",
+      "metadata": {
+        "name": "Family Computer Disk System BIOS"
+      }
+    }
+  ]
+}
