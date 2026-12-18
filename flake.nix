@@ -32,6 +32,27 @@
         }
       );
 
+      checks = nixpkgs.lib.genAttrs systems (
+        system:
+        let
+          pkgs = import nixpkgs { inherit system; };
+          package = self.packages.${system}.nitropod;
+        in
+        {
+          package = package;
+          overlay = import ./nix/checks/overlay.nix {
+            inherit pkgs;
+            lib = nixpkgs.lib;
+            overlay = self.overlays.default;
+          };
+          lib = import ./nix/checks/lib.nix {
+            inherit pkgs;
+            nitropod = package;
+            mkLib = self.lib.mkLib;
+          };
+        }
+      );
+
       overlays.default = final: prev: {
         nitropod = final.callPackage ./nix/package.nix { };
         nitropodLib = mkLib {

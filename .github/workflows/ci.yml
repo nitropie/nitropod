@@ -19,3 +19,4 @@ jobs:
           name: devenv
       - run: nix profile add nixpkgs#devenv
       - run: devenv test --dont-override-dotfile
+      - run: nix flake check --no-update-lock-file

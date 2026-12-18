@@ -75,6 +75,8 @@ The flake has one input, `nixpkgs`, and exposes:
   `presetNamespaceUuid` and `mkValidateScript`. It takes `pkgs` and the package
   as arguments and reads no host or appliance data. `mkRoot` accepts an
   explicit `configurator` override and otherwise uses the supplied package.
+- `checks.<system>.{package,overlay,lib}` for both Linux systems: the package
+  derivation, an overlay evaluation check, and a library integration check.
 
 There is no NixOS module output.
 
