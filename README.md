@@ -58,16 +58,25 @@ Pre-commit hooks run rustfmt, clippy, Nix formatting and the repository's
 comment, issue-reference and Nix-free boundary checks. The crate source,
 tests, schemas and any manual pages must stay free of Nix references.
 
-## Planned flake outputs
+## Flake outputs
 
-A later change will expose this repository as a flake with:
+The flake has one input, `nixpkgs`, and exposes:
 
-- `packages.<system>.nitropod` and `packages.<system>.default` for supported
-  Linux systems;
-- `overlays.default` providing `nitropod` and `nitropodLib`;
-- `lib.mkLib { pkgs, nitropod }`, the constructor library for catalog,
-  template, presentation, preset, system-index and root documents, validation
-  script helpers and UUID helpers.
+- `packages.<system>.nitropod` and `packages.<system>.default` for
+  `x86_64-linux` and `aarch64-linux`, built with
+  `rustPlatform.buildRustPackage` from the crate paths and running `cargo test`,
+  `cargo clippy --all-targets -- -D warnings` and `cargo fmt --check`.
+- `overlays.default`, adding `nitropod` and `nitropodLib`; `nitropodLib` is
+  `mkLib` applied to `final` with `final.nitropod` threaded as the default
+  package.
+- `lib.mkLib { pkgs, nitropod ? <flake package for the pkgs system> }`,
+  returning
+  the constructor library: the eleven document constructors plus `presetUuid`,
+  `presetNamespaceUuid` and `mkValidateScript`. It takes `pkgs` and the package
+  as arguments and reads no host or appliance data. `mkRoot` accepts an
+  explicit `configurator` override and otherwise uses the supplied package.
+
+There is no NixOS module output.
 
 ## License
 

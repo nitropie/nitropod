@@ -1,0 +1,323 @@
+{
+  pkgs,
+  lib,
+}:
+let
+  inherit (lib)
+    concatStringsSep
+    elem
+    filter
+    hasInfix
+    length
+    optionalAttrs
+    unique
+    ;
+  inherit (builtins)
+    attrNames
+    isAttrs
+    isBool
+    isList
+    isPath
+    isString
+    ;
+
+  fail = message: throw "nitropodLib: ${message}";
+
+  requireAttrs =
+    context: value:
+    if isAttrs value then
+      value
+    else
+      fail "${context} must be an attribute set, got ${builtins.typeOf value}";
+
+  requireList =
+    context: value:
+    if isList value then value else fail "${context} must be a list, got ${builtins.typeOf value}";
+
+  requireBool =
+    context: value:
+    if isBool value then value else fail "${context} must be a boolean, got ${builtins.typeOf value}";
+
+  requireString =
+    context: value:
+    if isString value then value else fail "${context} must be a string, got ${builtins.typeOf value}";
+
+  requireNonEmptyString =
+    context: value:
+    if isString value && value != "" then value else fail "${context} must be a non-empty string";
+
+  requirePathString =
+    context: value:
+    if isPath value then
+      "${value}"
+    else if isString value && value != "" then
+      value
+    else
+      fail "${context} must be a path or non-empty string";
+
+  requireName =
+    context: value:
+    let
+      text = requireNonEmptyString context value;
+    in
+    if hasInfix "/" text || hasInfix "\\" text || hasInfix ".." text then
+      fail "${context} must be a single path segment"
+    else
+      text;
+
+  requireRefComponent =
+    context: value:
+    let
+      text = requireName context value;
+    in
+    if hasInfix "@" text then fail "${context} must not contain @" else text;
+
+  ensureKeys =
+    context: allowed: value:
+    let
+      unknown = filter (key: !(elem key allowed)) (attrNames value);
+    in
+    if unknown != [ ] then
+      fail "${context} has unknown field(s): ${concatStringsSep ", " unknown}"
+    else
+      value;
+
+  requireRef =
+    expectedKind: context: value:
+    if
+      isAttrs value
+      && (value.kind or null) == expectedKind
+      && isString (value.value or null)
+      && value.value != ""
+    then
+      value
+    else
+      fail "${context} must be a typed ${expectedKind} ref";
+
+  refValue =
+    expectedKind: context: value:
+    (requireRef expectedKind context value).value;
+
+  mkCatalogRef =
+    kind: name: release:
+    if hasInfix "@" name || hasInfix "@" release then
+      fail "catalog ref name and release must not contain @"
+    else
+      {
+        inherit kind name release;
+        value = "${name}@${release}";
+      };
+
+  mkSystemFileRef = id: {
+    kind = "system-file";
+    inherit id;
+    value = id;
+  };
+
+  mkCoreOptionRef = coreRef: key: {
+    kind = "core-option";
+    core = coreRef;
+    inherit key;
+    value = "${coreRef.value}#${key}";
+  };
+
+  allowedAliases = [
+    "latest"
+    "previous"
+    "stable"
+    "dev"
+  ];
+
+  normalizeAliases =
+    context: aliases:
+    let
+      items = requireList context aliases;
+      checked = map (
+        alias:
+        let
+          text = requireNonEmptyString "${context} entry" alias;
+        in
+        if elem text allowedAliases then text else fail "${context} has unknown alias \"${text}\""
+      ) items;
+    in
+    if length checked != length (unique checked) then
+      fail "${context} has duplicate aliases"
+    else
+      checked;
+
+  mkAliasEntries =
+    group: section: name: release: aliases:
+    map (alias: {
+      inherit
+        group
+        section
+        name
+        release
+        alias
+        ;
+    }) aliases;
+
+  normalizeEnumType =
+    context: value:
+    let
+      object = ensureKeys context [ "enum" ] (requireAttrs context value);
+      rawValues = requireList "${context}.enum" (object.enum or (fail "${context} is missing enum"));
+      values = map (item: requireNonEmptyString "${context}.enum entry" item) rawValues;
+    in
+    if values == [ ] then
+      fail "${context}.enum must not be empty"
+    else if length values != length (unique values) then
+      fail "${context}.enum has duplicate values"
+    else
+      { enum = values; };
+
+  normalizeOptionMetadata =
+    context: value:
+    let
+      object = ensureKeys context [ "label" "description" "category" ] (requireAttrs context value);
+      label = requireNonEmptyString "${context}.label" (
+        object.label or (fail "${context} is missing label")
+      );
+    in
+    {
+      inherit label;
+    }
+    // optionalAttrs (object ? description) {
+      description = requireNonEmptyString "${context}.description" object.description;
+    }
+    // optionalAttrs (object ? category) {
+      category = requireNonEmptyString "${context}.category" object.category;
+    };
+
+  normalizeChoiceSet =
+    {
+      kind,
+      context,
+      value,
+    }:
+    let
+      set = ensureKeys context [ "choices" "default" ] (requireAttrs context value);
+      rawChoices = requireList "${context}.choices" (
+        set.choices or (fail "${context} is missing choices")
+      );
+      choices = map (item: requireRef kind "${context} choice" item) rawChoices;
+      default = requireRef kind "${context}.default" (
+        set.default or (fail "${context} is missing default")
+      );
+      values = map (item: item.value) choices;
+    in
+    if choices == [ ] then
+      fail "${context}.choices must not be empty"
+    else if length values != length (unique values) then
+      fail "${context}.choices contains duplicate refs"
+    else if !(elem default.value values) then
+      fail "${context}.default must be listed in choices"
+    else
+      {
+        choices = values;
+        default = default.value;
+      };
+
+  normalizeCondition =
+    context: value:
+    let
+      object = ensureKeys context [ "path" "equals" ] (requireAttrs context value);
+      path = requireNonEmptyString "${context}.path" (object.path or (fail "${context} is missing path"));
+      equals = requireString "${context}.equals" (object.equals or (fail "${context} is missing equals"));
+    in
+    {
+      inherit path equals;
+    };
+
+  normalizeRule =
+    context: value:
+    let
+      object = ensureKeys context [ "id" "if" "when" "requires" "implies" ] (requireAttrs context value);
+      id = requireNonEmptyString "${context}.id" (object.id or (fail "${context} is missing id"));
+      trigger = normalizeCondition "${context}.if" (
+        if builtins.hasAttr "if" object then
+          builtins.getAttr "if" object
+        else
+          fail "${context} is missing if"
+      );
+      when =
+        if object ? when then
+          map (normalizeCondition "${context}.when") (requireList "${context}.when" object.when)
+        else
+          null;
+      hasRequires = object ? requires;
+      hasImplies = object ? implies;
+      consequence =
+        if hasRequires == hasImplies then
+          fail "${context} must have exactly one of requires or implies"
+        else if hasImplies then
+          { implies = normalizeCondition "${context}.implies" object.implies; }
+        else
+          let
+            requires = requireAttrs "${context}.requires" object.requires;
+            hasPath = requires ? path;
+            hasTool = requires ? tool;
+          in
+          if hasPath == hasTool then
+            fail "${context}.requires must name exactly one of path or tool"
+          else if hasTool then
+            {
+              requires = {
+                tool = refValue "tool" "${context}.requires.tool" requires.tool;
+              };
+            }
+          else
+            {
+              requires = {
+                path = requireNonEmptyString "${context}.requires.path" requires.path;
+              };
+            };
+    in
+    {
+      inherit id;
+      "if" = trigger;
+    }
+    // optionalAttrs (when != null) { inherit when; }
+    // consequence;
+
+  normalizeRules =
+    context: rules:
+    let
+      items = requireList context rules;
+      normalized = lib.imap0 (index: item: normalizeRule "${context}[${toString index}]" item) items;
+      ids = map (rule: rule.id) normalized;
+    in
+    if length ids != length (unique ids) then fail "${context} has duplicate rule ids" else normalized;
+
+  writeJson = name: document: pkgs.writeText name (builtins.toJSON document);
+in
+{
+  inherit
+    pkgs
+    lib
+    fail
+    requireAttrs
+    requireList
+    requireBool
+    requireString
+    requireNonEmptyString
+    requirePathString
+    requireName
+    requireRefComponent
+    ensureKeys
+    requireRef
+    refValue
+    mkCatalogRef
+    mkSystemFileRef
+    mkCoreOptionRef
+    normalizeAliases
+    mkAliasEntries
+    normalizeEnumType
+    normalizeOptionMetadata
+    normalizeChoiceSet
+    normalizeCondition
+    normalizeRule
+    normalizeRules
+    writeJson
+    ;
+}
