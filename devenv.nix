@@ -23,7 +23,7 @@
   };
 
   scripts.check-nix-boundary.exec = ''
-    paths=(src tests schemas)
+    paths=(src tests schemas probe)
     if [ -d man ]; then
       paths+=(man)
     fi
@@ -42,7 +42,7 @@
     enable = true;
     entry = "check-nix-boundary";
     pass_filenames = false;
-    files = "^(src|tests|schemas|man)/";
+    files = "^(src|tests|schemas|man|probe)/";
   };
 
   enterTest = ''

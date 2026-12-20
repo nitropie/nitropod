@@ -28,6 +28,7 @@
         in
         {
           inherit nitropod;
+          nitropod-libretro-probe = pkgs.callPackage ./nix/probe.nix { };
           default = nitropod;
         }
       );
@@ -40,6 +41,11 @@
         in
         {
           package = package;
+          probe = import ./nix/checks/probe.nix {
+            inherit pkgs;
+            probe = self.packages.${system}.nitropod-libretro-probe;
+            nitropod = package;
+          };
           overlay = import ./nix/checks/overlay.nix {
             inherit pkgs;
             lib = nixpkgs.lib;
@@ -55,6 +61,7 @@
 
       overlays.default = final: prev: {
         nitropod = final.callPackage ./nix/package.nix { };
+        nitropod-libretro-probe = final.callPackage ./nix/probe.nix { };
         nitropodLib = mkLib {
           pkgs = final;
           nitropod = final.nitropod;

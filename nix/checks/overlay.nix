@@ -15,6 +15,10 @@ let
       ok = overlayPkgs ? nitropod;
     }
     {
+      name = "overlay provides nitropod-libretro-probe";
+      ok = overlayPkgs ? nitropod-libretro-probe;
+    }
+    {
       name = "overlay provides nitropodLib";
       ok = overlayPkgs ? nitropodLib;
     }
