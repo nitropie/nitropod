@@ -16,6 +16,7 @@ let
     attrNames
     isAttrs
     isBool
+    isInt
     isList
     isPath
     isString
@@ -54,6 +55,17 @@ let
       value
     else
       fail "${context} must be a path or non-empty string";
+
+  requireInt =
+    context: value:
+    if isInt value then value else fail "${context} must be an integer, got ${builtins.typeOf value}";
+
+  requirePositiveInt =
+    context: value:
+    let
+      number = requireInt context value;
+    in
+    if number > 0 then number else fail "${context} must be a positive integer";
 
   requireName =
     context: value:
@@ -171,16 +183,13 @@ let
     else
       { enum = values; };
 
-  normalizeOptionMetadata =
+  normalizeOptionMetadataOptional =
     context: value:
     let
       object = ensureKeys context [ "label" "description" "category" ] (requireAttrs context value);
-      label = requireNonEmptyString "${context}.label" (
-        object.label or (fail "${context} is missing label")
-      );
     in
-    {
-      inherit label;
+    optionalAttrs (object ? label) {
+      label = requireNonEmptyString "${context}.label" object.label;
     }
     // optionalAttrs (object ? description) {
       description = requireNonEmptyString "${context}.description" object.description;
@@ -188,6 +197,30 @@ let
     // optionalAttrs (object ? category) {
       category = requireNonEmptyString "${context}.category" object.category;
     };
+
+  normalizeOptionMetadata =
+    context: value:
+    let
+      checked = normalizeOptionMetadataOptional context value;
+    in
+    if checked ? label then checked else fail "${context} is missing label";
+
+  normalizeValueLabels =
+    context: enum: value:
+    let
+      object = requireAttrs context value;
+    in
+    builtins.mapAttrs (
+      rawValue: rawLabel:
+      let
+        key = requireNonEmptyString "${context} key" rawValue;
+        label = requireNonEmptyString "${context} label for \"${key}\"" rawLabel;
+      in
+      if enum != null && !(elem key enum) then
+        fail "${context} key \"${key}\" is not one of its values"
+      else
+        label
+    ) object;
 
   normalizeChoiceSet =
     {
@@ -302,6 +335,8 @@ in
     requireString
     requireNonEmptyString
     requirePathString
+    requireInt
+    requirePositiveInt
     requireName
     requireRefComponent
     ensureKeys
@@ -313,7 +348,9 @@ in
     normalizeAliases
     mkAliasEntries
     normalizeEnumType
+    normalizeOptionMetadataOptional
     normalizeOptionMetadata
+    normalizeValueLabels
     normalizeChoiceSet
     normalizeCondition
     normalizeRule

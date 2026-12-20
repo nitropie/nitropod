@@ -347,13 +347,196 @@ EXPECTED_REQUIRES_RESULT = {
 }
 
 
+PROBED_CORE_OPTIONS = [
+    {
+        "key": "video_driver",
+        "origin": "probe",
+        "type": {"enum": ["gl", "vk", "special"]},
+        "default": "special",
+        "metadata": {
+            "label": "Categorized video driver ✓ café 日本語 🎮",
+            "description": 'Categorized info with "quotes" and \\ backslash and \x02 control',
+            "category": 'Video "display" \\ path\nline\x01',
+            "valueLabels": {
+                "gl": "OpenGL",
+                "vk": 'Vulkan "quoted" \\path\nline',
+                "special": 'quote"slash\\tab\tctrl\x01 utf8 café ✓ 日本語 🎮',
+            },
+        },
+    },
+    {
+        "key": "audio_latency",
+        "origin": "probe",
+        "type": {"enum": ["low", "high", "medium"]},
+        "default": "medium",
+        "metadata": {
+            "label": "Patched latency",
+            "description": "Patched description",
+            "category": "Patched category",
+            "valueLabels": {
+                "high": 'High "label"',
+                "medium": "Medium Patched",
+            },
+        },
+        "apply": {
+            "medium": [
+                {
+                    "action": "contentSuffix",
+                    "suffix": ".medium",
+                }
+            ]
+        },
+    },
+    {
+        "key": "no_category",
+        "origin": "probe",
+        "type": {"enum": ["auto", "manual"]},
+        "default": "auto",
+        "metadata": {
+            "label": "Uncategorized label",
+            "description": "Uncat info",
+            "valueLabels": {
+                "auto": "Auto",
+                "manual": "Manual Choice",
+            },
+        },
+    },
+    {
+        "key": "manual_only",
+        "origin": "manual",
+        "type": {"enum": ["off", "on"]},
+        "default": "off",
+        "metadata": {
+            "label": "Manual Only",
+            "description": "Manual add option",
+            "valueLabels": {
+                "off": "Off Manual",
+                "on": "On Manual",
+            },
+        },
+        "apply": {
+            "on": [
+                {
+                    "action": "addArgs",
+                    "args": ["--manual", "value"],
+                }
+            ]
+        },
+    },
+]
+
+EXPECTED_PROBED_PRESETS_DOCUMENT = {
+    "schema": "nitropod.presets",
+    "version": 1,
+    "system": "test",
+    "presets": [
+        {
+            "schema": "nitropod.preset",
+            "version": 1,
+            "uuid": "b07f4769-4b6d-5590-920d-1ce9059cc4d6",
+            "name": "probed-default",
+            "origin": "device",
+            "template": "test-probed",
+            "selection": {},
+        }
+    ],
+    "systemDefault": "b07f4769-4b6d-5590-920d-1ce9059cc4d6",
+}
+
+EXPECTED_PROBED_OPTIONS_DOCUMENT = {
+    "schema": "nitropod.options",
+    "version": 1,
+    "system": "test",
+    "template": "test-probed",
+    "rows": [
+        {
+            "path": "distribution",
+            "label": "Distribution",
+            "widget": "choice",
+            "choices": [
+                {"label": "RetroArch", "value": "retroarch@1.21.0"}
+            ],
+            "value": "retroarch@1.21.0",
+            "default": "retroarch@1.21.0",
+            "explicit": False,
+            "availability": {"available": True},
+            "problems": [],
+        },
+        {
+            "path": "core",
+            "label": "Emulator core",
+            "widget": "choice",
+            "choices": [
+                {"label": "Probed Fixture Core", "value": "probed@1.0"}
+            ],
+            "value": "probed@1.0",
+            "default": "probed@1.0",
+            "explicit": False,
+            "availability": {"available": True},
+            "problems": [],
+        },
+        {
+            "path": "coreOptions.probed.audio_latency",
+            "label": "Audio latency",
+            "widget": "choice",
+            "choices": [
+                {"label": "low", "value": "low"},
+                {"label": 'High "label"', "value": "high"},
+                {"label": "Medium Patched", "value": "medium"},
+            ],
+            "value": "medium",
+            "default": "medium",
+            "explicit": False,
+            "availability": {"available": True},
+            "problems": [],
+        },
+        {
+            "path": "coreOptions.probed.no_category",
+            "label": "No category",
+            "widget": "choice",
+            "choices": [
+                {"label": "Auto", "value": "auto"},
+                {"label": "Presentation Manual", "value": "manual"},
+            ],
+            "value": "auto",
+            "default": "auto",
+            "explicit": False,
+            "availability": {"available": True},
+            "problems": [],
+        },
+        {
+            "path": "coreOptions.probed.manual_only",
+            "label": "Manual add",
+            "widget": "choice",
+            "choices": [
+                {"label": "Off Manual", "value": "off"},
+                {"label": "On Manual", "value": "on"},
+            ],
+            "value": "off",
+            "default": "off",
+            "explicit": False,
+            "availability": {"available": True},
+            "problems": [],
+        },
+    ],
+}
+
+
 def main():
-    if len(sys.argv) != 6:
-        fail("usage: lib.py <nitropod> <root> <out> <null-template> <inherit-template>")
-    cli, root, out_path = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
-    null_template_path, inherit_template_path = Path(sys.argv[4]), Path(sys.argv[5])
+    if len(sys.argv) != 7:
+        fail(
+            "usage: lib.py <nitropod> <root> <out> <null-template> "
+            "<inherit-template> <probed-root>"
+        )
+    cli = Path(sys.argv[1]).resolve()
+    root = Path(sys.argv[2]).resolve()
+    out_path = Path(sys.argv[3]).resolve()
+    null_template_path = Path(sys.argv[4]).resolve()
+    inherit_template_path = Path(sys.argv[5]).resolve()
+    probed_root = Path(sys.argv[6]).resolve()
     require(Path(cli).is_file(), f"nitropod binary missing: {cli}")
     require(root.is_dir(), f"root directory missing: {root}")
+    require(probed_root.is_dir(), f"probed root directory missing: {probed_root}")
 
     env = os.environ.copy()
     env.setdefault("HOME", str(Path(tempfile.gettempdir()) / "home"))
@@ -385,6 +568,46 @@ def main():
             [entry.get("id") for entry in system_files.get("files", [])],
             ["gamegenie-rom"],
             "system file ids",
+        )
+        fceumm_document = load_json(
+            root / "catalog" / "retroarch" / "cores" / "fceumm-fb919fb.json",
+            "manual fceumm core",
+        )
+        require_equal(
+            fceumm_document,
+            {
+                "schema": "nitropod.retroarch.core",
+                "version": 1,
+                "name": "fceumm",
+                "release": "fb919fb",
+                "metadata": {
+                    "displayName": "Nintendo - NES / Famicom (FCEUmm)",
+                    "corename": "FCEUmm",
+                    "license": "GPL-2.0-or-later",
+                    "authors": ["FCEU Team", "CaH4e3"],
+                    "gitRepo": "https://github.com/libretro/libretro-fceumm",
+                    "gitCommitSha1": "fb919fb6fa881aaa6279b765d480220579e5c606",
+                },
+                "library": fceumm_document.get("library"),
+                "supportedExtensions": ["nes", "zip"],
+                "options": [
+                    {
+                        "key": "game_genie",
+                        "origin": "manual",
+                        "type": {"enum": ["disabled", "enabled"]},
+                        "default": "disabled",
+                        "metadata": {
+                            "label": "Game Genie Add-On",
+                            "category": "system",
+                        },
+                    }
+                ],
+            },
+            "manual fceumm core document",
+        )
+        require(
+            fceumm_document.get("library", "").endswith("-nitropod-lib-check-fceumm.so"),
+            f"manual fceumm library: {fceumm_document.get('library')!r}",
         )
 
         validated = 0
@@ -654,6 +877,175 @@ def main():
             "Nix inherit template options document",
         )
 
+        probed_system_names = sorted(
+            path.stem for path in (probed_root / "systems").glob("*.json")
+        )
+        require_equal(probed_system_names, ["test"], "probed root systems")
+        probed_core_doc = load_json(
+            probed_root / "catalog" / "retroarch" / "cores" / "probed-1.0.json",
+            "probed core",
+        )
+        require_equal(probed_core_doc.get("schema"), "nitropod.retroarch.core", "probed core schema")
+        require_equal(probed_core_doc.get("version"), 1, "probed core version")
+        require_equal(probed_core_doc.get("name"), "probed", "probed core name")
+        require_equal(probed_core_doc.get("release"), "1.0", "probed core release")
+        require_equal(
+            probed_core_doc.get("metadata"),
+            {
+                "displayName": "Probed Fixture Core",
+                "corename": "ProbedCore",
+                "license": "MIT",
+                "authors": ["Fixture Author"],
+                "description": "Probed fixture core",
+            },
+            "probed core metadata",
+        )
+        require(
+            probed_core_doc.get("library", "").endswith("/v2_intl.so"),
+            f"probed core library: {probed_core_doc.get('library')!r}",
+        )
+        require_equal(
+            probed_core_doc.get("supportedExtensions"),
+            ["bin", "rom"],
+            "probed core supportedExtensions",
+        )
+        require_equal(probed_core_doc.get("options"), PROBED_CORE_OPTIONS, "probed core options")
+
+        init_core_doc = load_json(
+            probed_root / "catalog" / "retroarch" / "cores" / "init_core-1.0.json",
+            "init core",
+        )
+        require_equal(
+            init_core_doc.get("options"),
+            [
+                {
+                    "key": "init_option",
+                    "origin": "probe",
+                    "type": {"enum": ["enabled", "disabled"]},
+                    "default": "enabled",
+                    "metadata": {
+                        "label": "Init option",
+                        "description": "Init info",
+                        "category": "Init category",
+                        "valueLabels": {
+                            "enabled": "Enabled",
+                            "disabled": "Disabled",
+                        },
+                    },
+                }
+            ],
+            "init core options",
+        )
+        zero_core_doc = load_json(
+            probed_root / "catalog" / "retroarch" / "cores" / "zero_core-1.0.json",
+            "zero core",
+        )
+        require_equal(zero_core_doc.get("options"), [], "zero core options")
+        noisy_core_doc = load_json(
+            probed_root / "catalog" / "retroarch" / "cores" / "noisy_core-1.0.json",
+            "noisy core",
+        )
+        require_equal(
+            noisy_core_doc.get("options"),
+            [
+                {
+                    "key": "noisy_option",
+                    "origin": "probe",
+                    "type": {"enum": ["clean"]},
+                    "default": "clean",
+                    "metadata": {
+                        "label": "Noisy option",
+                        "valueLabels": {"clean": "Clean"},
+                    },
+                }
+            ],
+            "noisy core options",
+        )
+        legacy_core_doc = load_json(
+            probed_root / "catalog" / "retroarch" / "cores" / "legacy_core-1.0.json",
+            "legacy core",
+        )
+        require_equal(
+            legacy_core_doc.get("options"),
+            [
+                {
+                    "key": "legacy_mode",
+                    "origin": "probe",
+                    "type": {"enum": ["fast", "accurate", "compat"]},
+                    "default": "fast",
+                    "metadata": {"label": "Legacy mode"},
+                },
+                {
+                    "key": "legacy_region",
+                    "origin": "probe",
+                    "type": {"enum": ["NTSC", "PAL"]},
+                    "default": "NTSC",
+                    "metadata": {"label": "Region"},
+                },
+            ],
+            "legacy core options",
+        )
+
+        probed_presets, _ = success(
+            cli,
+            probed_root,
+            ["presets", "--system", "test"],
+            env,
+            workspace,
+            "probed presets",
+        )
+        require_equal(
+            probed_presets,
+            EXPECTED_PROBED_PRESETS_DOCUMENT,
+            "probed presets document",
+        )
+        probed_options, _ = success(
+            cli,
+            probed_root,
+            ["options", "--system", "test"],
+            env,
+            workspace,
+            "probed options",
+        )
+        require_equal(
+            probed_options,
+            EXPECTED_PROBED_OPTIONS_DOCUMENT,
+            "probed options document",
+        )
+        probed_preset_path = (
+            probed_root
+            / "presets"
+            / "test"
+            / "b07f4769-4b6d-5590-920d-1ce9059cc4d6.json"
+        )
+        probed_validate, _ = success(
+            cli,
+            probed_root,
+            ["validate", "--system", "test", "--config", str(probed_preset_path)],
+            env,
+            workspace,
+            "probed validate",
+        )
+        require_equal(
+            probed_validate,
+            {
+                "schema": "nitropod.validate-result",
+                "version": 1,
+                "system": "test",
+                "template": "test-probed",
+                "status": "compatible",
+                "problems": [],
+            },
+            "probed validate document",
+        )
+
+        expected_failure_cases = sorted(
+            name
+            for name in os.environ.get("NITROPOD_EXPECTED_FAILURE_CASES", "").split(",")
+            if name
+        )
+        require(expected_failure_cases != [], "expected failure cases are missing")
+
         summary = {
             "schema": "nitropod-lib-check",
             "passed": True,
@@ -664,6 +1056,16 @@ def main():
             "ruleBites": ["implies", "requires"],
             "loaderBites": ["unknown_core", "wrapWith_coverage"],
             "launchRoundTrip": ["null", "inherit"],
+            "probedChecks": {
+                "probedCore": True,
+                "initCore": True,
+                "zeroCore": True,
+                "noisyCore": True,
+                "legacyCore": True,
+                "optionsDocument": True,
+                "presentationOverMetadata": True,
+            },
+            "expectedFailureCases": expected_failure_cases,
             "aliases": {
                 "retroarch": EXPECTED_ALIASES_RETROARCH,
                 "generic": EXPECTED_ALIASES_GENERIC,

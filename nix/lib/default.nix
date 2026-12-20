@@ -1,9 +1,13 @@
-{ pkgs, nitropod }:
+{
+  pkgs,
+  nitropod,
+  probe ? pkgs.callPackage ../probe.nix { },
+}:
 let
   inherit (pkgs) lib;
   helpers = import ./helpers.nix { inherit pkgs lib; };
   generic = import ./generic.nix { inherit helpers; };
-  retroarch = import ./retroarch.nix { inherit helpers; };
+  retroarch = import ./retroarch.nix { inherit helpers nitropod probe; };
   presets = import ./presets.nix { inherit helpers; };
   root = import ./root.nix { inherit helpers nitropod; };
   uuid = import ./uuid.nix;

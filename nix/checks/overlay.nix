@@ -23,6 +23,10 @@ let
       ok = overlayPkgs ? nitropodLib;
     }
     {
+      name = "overlay nitropodLib.mkRetroarchCore is a function";
+      ok = overlayPkgs ? nitropodLib && builtins.isFunction overlayPkgs.nitropodLib.mkRetroarchCore;
+    }
+    {
       name = "nitropodLib.mkRoot is a function";
       ok = overlayPkgs ? nitropodLib && builtins.isFunction overlayPkgs.nitropodLib.mkRoot;
     }

@@ -22,6 +22,7 @@ nitropod --root <root> options --system <system> [--config <preset.json>]
 nitropod --root <root> validate --system <system> --config <preset.json>
 nitropod --root <root> repair --system <system> --config <preset.json>
 nitropod --root <root> run --system <system> --config <preset.json> -- <rom>
+nitropod merge-core --spec <spec.json> --probe <probe.json> [--output <core.json>]
 ```
 
 - `presets` lists the system's templates, presets and default.
@@ -115,17 +116,23 @@ The flake has one input, `nixpkgs`, and exposes:
   `x86_64-linux` and `aarch64-linux`, built with
   `rustPlatform.buildRustPackage` from the crate paths and running `cargo test`,
   `cargo clippy --all-targets -- -D warnings` and `cargo fmt --check`.
-- `overlays.default`, adding `nitropod` and `nitropodLib`; `nitropodLib` is
-  `mkLib` applied to `final` with `final.nitropod` threaded as the default
-  package.
-- `lib.mkLib { pkgs, nitropod ? <flake package for the pkgs system> }`,
-  returning
-  the constructor library: the eleven document constructors plus `presetUuid`,
-  `presetNamespaceUuid` and `mkValidateScript`. It takes `pkgs` and the package
-  as arguments and reads no host or appliance data. `mkRoot` accepts an
-  explicit `configurator` override and otherwise uses the supplied package.
-- `checks.<system>.{package,overlay,lib}` for both Linux systems: the package
-  derivation, an overlay evaluation check, and a library integration check.
+- `packages.<system>.nitropod-libretro-probe` on both Linux systems, the
+  standalone C probe for libretro core option declarations.
+- `overlays.default`, adding `nitropod`, `nitropod-libretro-probe` and
+  `nitropodLib`; `nitropodLib` is `mkLib` applied to `final` with
+  `final.nitropod` and `final.nitropod-libretro-probe` threaded as the default
+  packages.
+- `lib.mkLib { pkgs, nitropod ?, probe ? }`, returning the constructor
+  library: the eleven document constructors plus `presetUuid`,
+  `presetNamespaceUuid` and `mkValidateScript`. `nitropod` and `probe`
+  default to the flake packages for the pkgs system.
+  `mkRetroarchCore` supports manual definitions and opt-in build-time probing
+  with `add` and `patch` overrides. It takes `pkgs` and the packages as
+  arguments and reads no host or appliance data. `mkRoot` accepts an explicit
+  `configurator` override and otherwise uses the supplied package.
+- `checks.<system>.{package,probe,overlay,lib}` for both Linux systems: the
+  package derivation, the synthetic probe check, an overlay evaluation check,
+  and a library integration check.
 
 There is no NixOS module output.
 

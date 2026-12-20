@@ -1,6 +1,11 @@
-{ helpers }:
+{
+  helpers,
+  nitropod ? helpers.pkgs.callPackage ../package.nix { },
+  probe ? helpers.pkgs.callPackage ../probe.nix { },
+}:
 let
   inherit (helpers)
+    pkgs
     lib
     fail
     requireAttrs
@@ -9,6 +14,7 @@ let
     requireString
     requireNonEmptyString
     requirePathString
+    requirePositiveInt
     requireName
     requireRefComponent
     ensureKeys
@@ -19,17 +25,26 @@ let
     mkAliasEntries
     normalizeEnumType
     normalizeOptionMetadata
+    normalizeOptionMetadataOptional
+    normalizeValueLabels
     normalizeChoiceSet
     normalizeRules
     writeJson
     ;
   inherit (lib)
     elem
+    escapeShellArg
     filter
     hasInfix
     length
     optionalAttrs
+    optionalString
     unique
+    ;
+  inherit (builtins)
+    isAttrs
+    isBool
+    typeOf
     ;
 
   normalizeDistributionMetadata =
@@ -177,26 +192,85 @@ let
     else
       fail "${context} has unknown action \"${action}\"";
 
-  normalizeOptionApply =
-    context: enum: value:
+  normalizeOptionKey =
+    context: value:
+    let
+      key = requireName context value;
+    in
+    if hasInfix "." key then fail "${context} \"${key}\" must not contain dots" else key;
+
+  normalizeOptionApplyEntries =
+    context: value:
     let
       object = requireAttrs context value;
       names = builtins.attrNames object;
     in
     builtins.listToAttrs (
-      map (
-        name:
-        if !(elem name enum) then
-          fail "${context} value \"${name}\" is not one of the option values"
-        else
-          {
-            inherit name;
-            value = map (normalizeOptionAction "${context}.${name}") (
-              requireList "${context}.${name}" object.${name}
-            );
-          }
-      ) names
+      map (name: {
+        inherit name;
+        value = map (normalizeOptionAction "${context}.${name}") (
+          requireList "${context}.${name}" object.${name}
+        );
+      }) names
     );
+
+  normalizeOptionApply =
+    context: enum: value:
+    let
+      normalized = normalizeOptionApplyEntries context value;
+      invalid = filter (name: !(elem name enum)) (builtins.attrNames normalized);
+    in
+    if invalid != [ ] then
+      fail "${context} value \"${builtins.head invalid}\" is not one of the option values"
+    else
+      normalized;
+
+  normalizeOptionApplyShape =
+    context: value:
+    let
+      normalized = normalizeOptionApplyEntries context value;
+      checks = map (name: requireNonEmptyString "${context} option value key" name) (
+        builtins.attrNames normalized
+      );
+    in
+    builtins.deepSeq checks normalized;
+
+  normalizeCoreOptionMetadata =
+    context: enum: value:
+    let
+      object = requireAttrs context value;
+      hasLabels = object ? valueLabels;
+      labels =
+        if hasLabels then normalizeValueLabels "${context}.valueLabels" enum object.valueLabels else null;
+      baseObject = if hasLabels then builtins.removeAttrs object [ "valueLabels" ] else object;
+      base = normalizeOptionMetadata context baseObject;
+    in
+    base // optionalAttrs (labels != null) { valueLabels = labels; };
+
+  normalizePatchOptionMetadata =
+    context: enum: value:
+    let
+      object = requireAttrs context value;
+      hasLabels = object ? valueLabels;
+      labels =
+        if hasLabels then normalizeValueLabels "${context}.valueLabels" enum object.valueLabels else null;
+      baseObject = if hasLabels then builtins.removeAttrs object [ "valueLabels" ] else object;
+      base = normalizeOptionMetadataOptional context baseObject;
+    in
+    base // optionalAttrs (labels != null) { valueLabels = labels; };
+
+  normalizeUniqueStrings =
+    context: value:
+    let
+      items = requireList context value;
+      strings = map (item: requireNonEmptyString "${context} entry" item) items;
+    in
+    if strings == [ ] then
+      fail "${context} must not be empty"
+    else if length strings != length (unique strings) then
+      fail "${context} has duplicate values"
+    else
+      strings;
 
   normalizeOptionDefs =
     context: value:
@@ -212,14 +286,16 @@ let
           option = ensureKeys optionContext [ "key" "type" "default" "metadata" "apply" ] (
             requireAttrs optionContext optionValue
           );
-          key = requireName "${optionContext}.key" (option.key or (fail "${optionContext} is missing key"));
+          key = normalizeOptionKey "${optionContext}.key" (
+            option.key or (fail "${optionContext} is missing key")
+          );
           optionType = normalizeEnumType "${optionContext}.type" (
             option.type or (fail "${optionContext} is missing type")
           );
           default = requireString "${optionContext}.default" (
             option.default or (fail "${optionContext} is missing default")
           );
-          metadata = normalizeOptionMetadata "${optionContext}.metadata" (
+          metadata = normalizeCoreOptionMetadata "${optionContext}.metadata" optionType.enum (
             option.metadata or (fail "${optionContext} is missing metadata")
           );
           apply =
@@ -228,9 +304,7 @@ let
             else
               null;
         in
-        if hasInfix "." key then
-          fail "${optionContext}.key \"${key}\" must not contain dots"
-        else if !(elem default optionType.enum) then
+        if !(elem default optionType.enum) then
           fail "${optionContext}.default \"${default}\" is not one of its values"
         else
           {
@@ -247,6 +321,88 @@ let
       fail "${context} has duplicate option keys"
     else
       normalized;
+
+  normalizePatchEntry =
+    context: key: value:
+    let
+      what = "${context} patch entry for option \"${key}\"";
+      entry = ensureKeys what [ "type" "addValues" "default" "metadata" "apply" ] (
+        requireAttrs what value
+      );
+      hasType = entry ? type;
+      hasAddValues = entry ? addValues;
+      optionType = if hasType then normalizeEnumType "${what}.type" entry.type else null;
+      addValues =
+        if hasAddValues then normalizeUniqueStrings "${what}.addValues" entry.addValues else null;
+    in
+    if entry == { } then
+      fail "${what} must not be empty"
+    else if hasType && hasAddValues then
+      fail "${what} cannot set both type and addValues"
+    else
+      let
+        default = if entry ? default then requireString "${what}.default" entry.default else null;
+        metadataEnum = if optionType != null then optionType.enum else null;
+        metadata =
+          if entry ? metadata then
+            normalizePatchOptionMetadata "${what}.metadata" metadataEnum entry.metadata
+          else
+            null;
+        apply =
+          if entry ? apply then
+            if optionType != null then
+              normalizeOptionApply "${what}.apply" optionType.enum entry.apply
+            else
+              normalizeOptionApplyShape "${what}.apply" entry.apply
+          else
+            null;
+      in
+      if default != null && optionType != null && !(elem default optionType.enum) then
+        fail "${what}.default \"${default}\" is not one of its values"
+      else
+        optionalAttrs (optionType != null) { type = optionType; }
+        // optionalAttrs (addValues != null) { inherit addValues; }
+        // optionalAttrs (default != null) { inherit default; }
+        // optionalAttrs (metadata != null) { inherit metadata; }
+        // optionalAttrs (apply != null) { inherit apply; };
+
+  normalizeOptionPatch =
+    context: value:
+    let
+      object = requireAttrs context value;
+      names = builtins.attrNames object;
+      entries = map (
+        rawKey:
+        let
+          key = normalizeOptionKey "${context} key" rawKey;
+        in
+        {
+          name = key;
+          value = normalizePatchEntry context key object.${rawKey};
+        }
+      ) names;
+    in
+    builtins.listToAttrs entries;
+
+  normalizeProbe =
+    context: value:
+    if isBool value then
+      builtins.deepSeq value {
+        enable = value;
+        allowInit = false;
+        timeout = 10;
+      }
+    else if isAttrs value then
+      let
+        object = ensureKeys context [ "enable" "allowInit" "timeout" ] (requireAttrs context value);
+        enable = if object ? enable then requireBool "${context}.enable" object.enable else false;
+        allowInit =
+          if object ? allowInit then requireBool "${context}.allowInit" object.allowInit else false;
+        timeout = if object ? timeout then requirePositiveInt "${context}.timeout" object.timeout else 10;
+      in
+      builtins.deepSeq [ enable allowInit timeout ] { inherit enable allowInit timeout; }
+    else
+      fail "${context} must be a boolean or attribute set, got ${typeOf value}";
 
   normalizeFixed =
     context: value:
@@ -537,16 +693,15 @@ let
       }
     );
 
-  mkCore =
+  normalizeCoreBase =
     {
+      context,
       name,
       release,
       metadata,
       library,
       supportedExtensions,
-      optionDefs,
       aliases,
-      context,
     }:
     let
       name' = requireRefComponent "${context}.name" name;
@@ -556,18 +711,7 @@ let
       supportedExtensions' = map (
         extension: requireNonEmptyString "${context}.supportedExtensions entry" extension
       ) (requireList "${context}.supportedExtensions" supportedExtensions);
-      options = normalizeOptionDefs "${context}.optionDefs" optionDefs;
       aliases' = normalizeAliases "${context}.aliases" aliases;
-      document = {
-        schema = "nitropod.retroarch.core";
-        version = 1;
-        name = name';
-        release = release';
-        metadata = metadata';
-        library = library';
-        supportedExtensions = supportedExtensions';
-        options = options;
-      };
       aliasesTable = builtins.listToAttrs (
         map (alias: {
           name = alias;
@@ -575,29 +719,123 @@ let
         }) aliases'
       );
       ref = mkCatalogRef "core" name' release';
+      path = "catalog/retroarch/cores/${name'}-${release'}.json";
+    in
+    {
+      inherit
+        name'
+        release'
+        metadata'
+        library'
+        supportedExtensions'
+        aliases'
+        aliasesTable
+        ref
+        path
+        ;
+    };
+
+  mkCoreManual =
+    {
+      base,
+      options,
+    }:
+    let
       optionKeys = map (option: option.key) options;
       optionRef =
         key:
         if !(elem key optionKeys) then
-          fail "mkRetroarchCore: core \"${name'}\" has no option \"${key}\""
+          fail "mkRetroarchCore: core \"${base.name'}\" has no option \"${key}\""
         else
-          mkCoreOptionRef ref key;
-      file = writeJson "nitropod-retroarch-core-${name'}-${release'}.json" document;
-      path = "catalog/retroarch/cores/${name'}-${release'}.json";
+          mkCoreOptionRef base.ref key;
+      document = {
+        schema = "nitropod.retroarch.core";
+        version = 1;
+        name = base.name';
+        release = base.release';
+        metadata = base.metadata';
+        library = base.library';
+        supportedExtensions = base.supportedExtensions';
+        options = options;
+      };
+      file = writeJson "nitropod-retroarch-core-${base.name'}-${base.release'}.json" document;
     in
-    builtins.deepSeq aliases' (
+    builtins.deepSeq base.aliases' (
       builtins.deepSeq document {
         inherit
-          ref
           document
           file
-          path
           optionRef
           ;
-        aliases = aliasesTable;
-        aliasEntries = mkAliasEntries "retroarch" "cores" name' release' aliases';
+        ref = base.ref;
+        path = base.path;
+        aliases = base.aliasesTable;
+        aliasEntries = mkAliasEntries "retroarch" "cores" base.name' base.release' base.aliases';
       }
     );
+
+  mkCoreProbed =
+    {
+      base,
+      addOptions,
+      patchOptions,
+      probeOptions,
+    }:
+    let
+      spec = {
+        name = base.name';
+        release = base.release';
+        metadata = base.metadata';
+        library = base.library';
+        supportedExtensions = base.supportedExtensions';
+        add = addOptions;
+        patch = patchOptions;
+      };
+      specFile = writeJson "nitropod-retroarch-core-${base.name'}-${base.release'}-spec.json" spec;
+      probeBinary = "${probe}/bin/nitropod-libretro-probe";
+      nitropodBinary = "${nitropod}/bin/nitropod";
+      probedFile = pkgs.runCommand "nitropod-retroarch-core-${base.name'}-${base.release'}.json" { } ''
+        set -euo pipefail
+        export TMPDIR="$NIX_BUILD_TOP/tmp"
+        mkdir -p "$TMPDIR/home" "$TMPDIR/config" "$TMPDIR/data" "$TMPDIR/cache" "$TMPDIR/state" "$TMPDIR/runtime"
+        chmod 700 "$TMPDIR/runtime"
+        HOME="$TMPDIR/home" XDG_CONFIG_HOME="$TMPDIR/config" XDG_DATA_HOME="$TMPDIR/data" XDG_CACHE_HOME="$TMPDIR/cache" XDG_STATE_HOME="$TMPDIR/state" XDG_RUNTIME_DIR="$TMPDIR/runtime" ${escapeShellArg probeBinary} --timeout ${toString probeOptions.timeout}${optionalString probeOptions.allowInit " --allow-init"} --output "$TMPDIR/probe.json" ${escapeShellArg base.library'}
+        HOME="$TMPDIR/home" XDG_CONFIG_HOME="$TMPDIR/config" XDG_DATA_HOME="$TMPDIR/data" XDG_CACHE_HOME="$TMPDIR/cache" XDG_STATE_HOME="$TMPDIR/state" XDG_RUNTIME_DIR="$TMPDIR/runtime" ${escapeShellArg nitropodBinary} merge-core --spec ${escapeShellArg "${specFile}"} --probe "$TMPDIR/probe.json" --output "$out"
+      '';
+      optionRef =
+        key:
+        let
+          optionKey = requireNonEmptyString "mkRetroarchCore.optionRef key" key;
+        in
+        if hasInfix "." optionKey then
+          fail "mkRetroarchCore: core \"${base.name'}\" option key \"${optionKey}\" must not contain dots"
+        else
+          mkCoreOptionRef base.ref optionKey;
+      validated = {
+        inherit
+          addOptions
+          patchOptions
+          probeOptions
+          spec
+          ;
+        inherit (base)
+          name'
+          release'
+          metadata'
+          library'
+          supportedExtensions'
+          aliases'
+          ;
+      };
+    in
+    builtins.deepSeq validated {
+      ref = base.ref;
+      file = probedFile;
+      path = base.path;
+      inherit optionRef;
+      aliases = base.aliasesTable;
+      aliasEntries = mkAliasEntries "retroarch" "cores" base.name' base.release' base.aliases';
+    };
 in
 {
   mkRetroarchDistribution =
@@ -632,21 +870,68 @@ in
       metadata,
       library,
       supportedExtensions ? [ ],
-      optionDefs ? [ ],
+      optionDefs ? null,
+      probe ? false,
+      add ? [ ],
+      patch ? { },
       aliases ? [ "latest" ],
     }:
-    mkCore {
-      inherit
-        name
-        release
-        metadata
-        library
-        supportedExtensions
-        optionDefs
-        aliases
-        ;
+    let
       context = "mkRetroarchCore";
-    };
+      probeOptions = normalizeProbe "${context}.probe" probe;
+      addList = requireList "${context}.add" add;
+      patchObject = requireAttrs "${context}.patch" patch;
+      checks =
+        if probeOptions.enable then
+          if optionDefs != null then
+            fail "${context}: optionDefs cannot be combined with probe"
+          else if pkgs.stdenv.buildPlatform != pkgs.stdenv.hostPlatform then
+            fail "${context}: probe cannot be used when cross-compiling"
+          else
+            true
+        else if patchObject != { } then
+          fail "${context}: patch requires probe to be enabled"
+        else if optionDefs != null && addList != [ ] then
+          fail "${context}: optionDefs cannot be combined with non-empty add"
+        else
+          true;
+      base = normalizeCoreBase {
+        inherit
+          context
+          name
+          release
+          metadata
+          library
+          supportedExtensions
+          aliases
+          ;
+      };
+      result =
+        if probeOptions.enable then
+          let
+            addOptions = normalizeOptionDefs "${context}.add" addList;
+            patchOptions = normalizeOptionPatch "${context}.patch" patchObject;
+          in
+          mkCoreProbed {
+            inherit
+              base
+              addOptions
+              patchOptions
+              probeOptions
+              ;
+          }
+        else
+          let
+            normalizedOptions = normalizeOptionDefs "${context}.optionDefs" (
+              if optionDefs != null then optionDefs else addList
+            );
+          in
+          mkCoreManual {
+            inherit base;
+            options = normalizedOptions;
+          };
+    in
+    builtins.deepSeq checks (builtins.deepSeq probeOptions result);
 
   mkRetroarchTemplate =
     {

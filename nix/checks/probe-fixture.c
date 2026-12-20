@@ -146,7 +146,7 @@ static void append_marker( const char *text )
    size_t length;
 
    if( path == NULL || path[0] == '\0' )
-      abort( );
+      return;
    descriptor = open( path, O_WRONLY | O_CREAT | O_APPEND, 0600 );
    if( descriptor < 0 )
       abort( );
