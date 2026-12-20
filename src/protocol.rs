@@ -153,7 +153,16 @@ fn enum_choices(definition: &OptionDef) -> Vec<(Json, String)> {
         .value_type
         .values()
         .iter()
-        .map(|value| row_choice(Json::String(value.clone()), value.clone()))
+        .map(|value| {
+            let label = definition
+                .metadata
+                .value_labels
+                .as_ref()
+                .and_then(|labels| labels.get(value))
+                .cloned()
+                .unwrap_or_else(|| value.clone());
+            row_choice(Json::String(value.clone()), label)
+        })
         .collect()
 }
 

@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:nitropie:nitropod:retroarch.core-probe:1",
+  "title": "nitropod RetroArch core probe output",
+  "type": "object",
+  "required": [
+    "schema",
+    "version",
+    "callback",
+    "phase",
+    "categories",
+    "options"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "nitropod.retroarch.core-probe" },
+    "version": { "const": 1 },
+    "callback": {
+      "enum": [
+        "none",
+        "SET_VARIABLES",
+        "SET_CORE_OPTIONS",
+        "SET_CORE_OPTIONS_INTL",
+        "SET_CORE_OPTIONS_V2",
+        "SET_CORE_OPTIONS_V2_INTL"
+      ]
+    },
+    "phase": {
+      "enum": ["none", "retro_set_environment", "retro_init"]
+    },
+    "categories": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["key", "desc", "info"],
+        "additionalProperties": false,
+        "properties": {
+          "key": { "type": "string", "minLength": 1 },
+          "desc": { "type": ["string", "null"] },
+          "info": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "options": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "desc",
+          "descCategorized",
+          "info",
+          "infoCategorized",
+          "categoryKey",
+          "default",
+          "values"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "key": { "type": "string", "minLength": 1 },
+          "desc": { "type": ["string", "null"] },
+          "descCategorized": { "type": ["string", "null"] },
+          "info": { "type": ["string", "null"] },
+          "infoCategorized": { "type": ["string", "null"] },
+          "categoryKey": { "type": ["string", "null"] },
+          "default": { "type": ["string", "null"] },
+          "values": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["value", "label"],
+              "additionalProperties": false,
+              "properties": {
+                "value": { "type": "string", "minLength": 1 },
+                "label": { "type": ["string", "null"] }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

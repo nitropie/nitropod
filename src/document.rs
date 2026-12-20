@@ -525,6 +525,28 @@ pub struct OptionMetadata {
     pub label: String,
     pub description: Option<String>,
     pub category: Option<String>,
+    pub value_labels: Option<BTreeMap<String, String>>,
+}
+
+impl OptionMetadata {
+    pub(crate) fn to_json(&self) -> Json {
+        let mut object = Json::object();
+        object.insert("label", Json::String(self.label.clone()));
+        if let Some(description) = &self.description {
+            object.insert("description", Json::String(description.clone()));
+        }
+        if let Some(category) = &self.category {
+            object.insert("category", Json::String(category.clone()));
+        }
+        if let Some(value_labels) = &self.value_labels {
+            let mut labels = Json::object();
+            for (value, label) in value_labels {
+                labels.insert(value.clone(), Json::String(label.clone()));
+            }
+            object.insert("valueLabels", labels);
+        }
+        object
+    }
 }
 
 fn parse_option_metadata(
@@ -533,10 +555,28 @@ fn parse_option_metadata(
     location: &str,
 ) -> Result<OptionMetadata, DocumentError> {
     let object = object_value(value, "metadata", schema_id, location)?;
+    let value_labels = match object.get("valueLabels") {
+        None => None,
+        Some(value_labels_value) => {
+            let labels_object = object_value(
+                value_labels_value,
+                "metadata.valueLabels",
+                schema_id,
+                location,
+            )?;
+            let mut labels = BTreeMap::new();
+            for (value, label_value) in labels_object {
+                let label = string_value(label_value, "value label", schema_id, location)?;
+                labels.insert(value.clone(), label.to_string());
+            }
+            Some(labels)
+        }
+    };
     Ok(OptionMetadata {
         label: string_field(object, "label", schema_id, location)?.to_string(),
         description: optional_string_field(object, "description", schema_id, location)?,
         category: optional_string_field(object, "category", schema_id, location)?,
+        value_labels,
     })
 }
 
@@ -578,6 +618,45 @@ pub enum Action {
     WrapWith {
         tool: CatalogRef,
     },
+}
+
+impl Action {
+    pub(crate) fn to_json(&self) -> Json {
+        let mut object = Json::object();
+        match self {
+            Action::ContentSuffix { suffix } => {
+                object.insert("action", Json::String("contentSuffix".to_string()));
+                object.insert("suffix", Json::String(suffix.clone()));
+            }
+            Action::AddArgs { args } => {
+                object.insert("action", Json::String("addArgs".to_string()));
+                object.insert(
+                    "args",
+                    Json::Array(args.iter().cloned().map(Json::String).collect()),
+                );
+            }
+            Action::LinkContent { name } => {
+                object.insert("action", Json::String("linkContent".to_string()));
+                object.insert("name", Json::String(name.clone()));
+            }
+            Action::WriteFile { name, template } => {
+                object.insert("action", Json::String("writeFile".to_string()));
+                object.insert("name", Json::String(name.clone()));
+                object.insert("template", Json::String(template.clone()));
+            }
+            Action::SetKey { target, key, value } => {
+                object.insert("action", Json::String("setKey".to_string()));
+                object.insert("target", Json::String(target.as_str().to_string()));
+                object.insert("key", Json::String(key.clone()));
+                object.insert("value", Json::String(value.clone()));
+            }
+            Action::WrapWith { tool } => {
+                object.insert("action", Json::String("wrapWith".to_string()));
+                object.insert("tool", Json::String(tool.to_string()));
+            }
+        }
+        object
+    }
 }
 
 fn parse_action(value: &Json, schema_id: &str, location: &str) -> Result<Action, DocumentError> {
@@ -645,6 +724,40 @@ pub struct OptionDef {
     pub apply: Option<BTreeMap<String, Vec<Action>>>,
 }
 
+impl OptionDef {
+    pub(crate) fn to_json(&self) -> Json {
+        let mut object = Json::object();
+        object.insert("key", Json::String(self.key.clone()));
+        object.insert("origin", Json::String(self.origin.as_str().to_string()));
+        let mut type_object = Json::object();
+        type_object.insert(
+            "enum",
+            Json::Array(
+                self.value_type
+                    .values()
+                    .iter()
+                    .cloned()
+                    .map(Json::String)
+                    .collect(),
+            ),
+        );
+        object.insert("type", type_object);
+        object.insert("default", Json::String(self.default.clone()));
+        object.insert("metadata", self.metadata.to_json());
+        if let Some(apply) = &self.apply {
+            let mut apply_object = Json::object();
+            for (value, actions) in apply {
+                apply_object.insert(
+                    value.clone(),
+                    Json::Array(actions.iter().map(Action::to_json).collect()),
+                );
+            }
+            object.insert("apply", apply_object);
+        }
+        object
+    }
+}
+
 fn parse_option_def(
     value: &Json,
     schema_id: &str,
@@ -689,6 +802,30 @@ fn parse_option_def(
         .get("metadata")
         .ok_or_else(|| invalid(location, schema_id, "option has no metadata"))?;
     let metadata = parse_option_metadata(metadata_value, schema_id, location)?;
+    if let Some(value_labels) = &metadata.value_labels {
+        for (value, label) in value_labels {
+            if !value_type.values().iter().any(|item| item == value) {
+                return Err(invalid(
+                    location,
+                    schema_id,
+                    format!(
+                        "option \"{}\" valueLabels key \"{}\" is not one of its values",
+                        key, value
+                    ),
+                ));
+            }
+            if label.is_empty() {
+                return Err(invalid(
+                    location,
+                    schema_id,
+                    format!(
+                        "option \"{}\" valueLabels label for \"{}\" must not be empty",
+                        key, value
+                    ),
+                ));
+            }
+        }
+    }
     let apply = match object.get("apply") {
         None => None,
         Some(apply_value) => {
@@ -879,6 +1016,35 @@ pub struct CoreMetadata {
     pub git_commit_sha1: Option<String>,
 }
 
+impl CoreMetadata {
+    pub(crate) fn to_json(&self) -> Json {
+        let mut object = Json::object();
+        object.insert("displayName", Json::String(self.display_name.clone()));
+        if let Some(corename) = &self.corename {
+            object.insert("corename", Json::String(corename.clone()));
+        }
+        if let Some(license) = &self.license {
+            object.insert("license", Json::String(license.clone()));
+        }
+        if let Some(authors) = &self.authors {
+            object.insert(
+                "authors",
+                Json::Array(authors.iter().cloned().map(Json::String).collect()),
+            );
+        }
+        if let Some(description) = &self.description {
+            object.insert("description", Json::String(description.clone()));
+        }
+        if let Some(git_repo) = &self.git_repo {
+            object.insert("gitRepo", Json::String(git_repo.clone()));
+        }
+        if let Some(git_commit_sha1) = &self.git_commit_sha1 {
+            object.insert("gitCommitSha1", Json::String(git_commit_sha1.clone()));
+        }
+        object
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RetroarchCore {
     pub name: String,
@@ -957,6 +1123,31 @@ impl RetroarchCore {
             supported_extensions,
             options,
         })
+    }
+
+    pub fn to_json(&self) -> Json {
+        let mut object = Json::object();
+        object.insert("schema", Json::String(RETROARCH_CORE_SCHEMA_ID.to_string()));
+        object.insert("version", Json::Number(SUPPORTED_DOCUMENT_VERSION));
+        object.insert("name", Json::String(self.name.clone()));
+        object.insert("release", Json::String(self.release.clone()));
+        object.insert("metadata", self.metadata.to_json());
+        object.insert("library", Json::String(self.library.clone()));
+        object.insert(
+            "supportedExtensions",
+            Json::Array(
+                self.supported_extensions
+                    .iter()
+                    .cloned()
+                    .map(Json::String)
+                    .collect(),
+            ),
+        );
+        object.insert(
+            "options",
+            Json::Array(self.options.iter().map(OptionDef::to_json).collect()),
+        );
+        object
     }
 }
 

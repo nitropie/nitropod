@@ -9,6 +9,7 @@ pub const ERROR_SCHEMA: &str = include_str!("../schemas/error.schema.json");
 pub const RETROARCH_DISTRIBUTION_SCHEMA: &str =
     include_str!("../schemas/retroarch-distribution.schema.json");
 pub const RETROARCH_CORE_SCHEMA: &str = include_str!("../schemas/retroarch-core.schema.json");
+pub const PROBE_OUTPUT_SCHEMA: &str = include_str!("../schemas/probe-output.schema.json");
 pub const ALIASES_SCHEMA: &str = include_str!("../schemas/aliases.schema.json");
 pub const SYSTEM_FILES_SCHEMA: &str = include_str!("../schemas/system-files.schema.json");
 pub const TOOL_SCHEMA: &str = include_str!("../schemas/tool.schema.json");
@@ -31,6 +32,7 @@ pub fn schema_text(name: &str) -> Result<&'static str, String> {
             Ok(RETROARCH_DISTRIBUTION_SCHEMA)
         }
         "retroarch-core" | "nitropod.retroarch.core" => Ok(RETROARCH_CORE_SCHEMA),
+        "probe-output" | "nitropod.retroarch.core-probe" => Ok(PROBE_OUTPUT_SCHEMA),
         "aliases" | "nitropod.aliases" => Ok(ALIASES_SCHEMA),
         "system-files" | "nitropod.system-files" => Ok(SYSTEM_FILES_SCHEMA),
         "tool" | "nitropod.tool" => Ok(TOOL_SCHEMA),

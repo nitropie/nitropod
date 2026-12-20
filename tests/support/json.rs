@@ -2,9 +2,37 @@
 
 use nitropod::json::{parse, Json};
 
+use std::collections::BTreeMap;
 use std::fs;
 
-use crate::support::TempRoot;
+use crate::support::{fixture_root, TempRoot};
+
+#[allow(dead_code)]
+pub fn fixture_json(relative: &str) -> Json {
+    let text = fs::read_to_string(fixture_root().join(relative))
+        .unwrap_or_else(|error| panic!("read fixture {}: {}", relative, error));
+    parse(&text).unwrap_or_else(|error| panic!("parse fixture {}: {}", relative, error))
+}
+
+#[allow(dead_code)]
+pub fn object_mut(value: &mut Json) -> &mut BTreeMap<String, Json> {
+    value.as_object_mut().expect("object")
+}
+
+#[allow(dead_code)]
+pub fn field_mut<'a>(value: &'a mut Json, key: &str) -> &'a mut Json {
+    object_mut(value)
+        .get_mut(key)
+        .unwrap_or_else(|| panic!("missing field {}", key))
+}
+
+#[allow(dead_code)]
+pub fn array_mut(value: &mut Json) -> &mut Vec<Json> {
+    match value {
+        Json::Array(items) => items,
+        _ => panic!("expected array"),
+    }
+}
 
 impl TempRoot {
     pub fn read_json(&self, relative: &str) -> Json {

@@ -7,12 +7,14 @@ mod support_json;
 
 use nitropod::json::{parse, Json};
 use nitropod::schema;
+use nitropod::{options_document, Root};
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use support::{fixture_root, TempRoot};
+use support_json::{array_mut, field_mut, fixture_json, object_mut};
 
 const BIN: &str = env!("CARGO_BIN_EXE_nitropod");
 const PRESET_FCEUMM: &str = "presets/nes/0f1e2d3c-4b5a-5c6d-8e7f-000000000001.json";
@@ -99,13 +101,6 @@ fn assert_schema_document(document: &Json, schema_name: &str, schema_id: &str) {
         .unwrap_or_else(|error| panic!("{}: {}", schema_id, error));
 }
 
-fn fixture_json(relative: &str) -> Json {
-    let path = fixture_root().join(relative);
-    let text =
-        fs::read_to_string(&path).unwrap_or_else(|error| panic!("read {:?}: {}", path, error));
-    parse(&text).unwrap_or_else(|error| panic!("parse {:?}: {}", path, error))
-}
-
 fn fixture_file(relative: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures")
@@ -146,6 +141,46 @@ fn row<'a>(document: &'a Json, path: &str) -> &'a Json {
         .iter()
         .find(|row| row.get("path").and_then(Json::as_str) == Some(path))
         .unwrap_or_else(|| panic!("missing row {}", path))
+}
+
+fn set_option_value_labels(
+    scratch: &TempRoot,
+    relative: &str,
+    container: &str,
+    labels: &[(&str, &str)],
+) {
+    scratch.mutate(relative, |document| {
+        let options = array_mut(field_mut(document, container));
+        let metadata = field_mut(&mut options[0], "metadata");
+        let mut map = Json::object();
+        for (value, label) in labels {
+            map.insert(*value, Json::String((*label).to_string()));
+        }
+        metadata.insert("valueLabels", map);
+    });
+}
+
+fn presentation_row_mut<'a>(document: &'a mut Json, path: &str) -> &'a mut Json {
+    let rows = array_mut(field_mut(document, "rows"));
+    rows.iter_mut()
+        .find(|row| row.get("path").and_then(Json::as_str) == Some(path))
+        .unwrap_or_else(|| panic!("missing presentation row {}", path))
+}
+
+fn make_presentation_row_choice(scratch: &TempRoot, path: &str) {
+    scratch.mutate("presentation/nes/retroarch.json", |document| {
+        object_mut(presentation_row_mut(document, path)).remove("widget");
+    });
+}
+
+fn set_presentation_row_values(scratch: &TempRoot, path: &str, values: &[(&str, &str)]) {
+    scratch.mutate("presentation/nes/retroarch.json", |document| {
+        let mut map = Json::object();
+        for (value, label) in values {
+            map.insert(*value, Json::String((*label).to_string()));
+        }
+        presentation_row_mut(document, path).insert("values", map);
+    });
 }
 
 #[test]
@@ -275,6 +310,105 @@ fn options_without_config_emits_exact_presentation_rows() {
     )
     .expect("expected options JSON");
     assert_eq!(document, expected);
+}
+
+#[test]
+fn options_document_uses_metadata_value_labels_with_presentation_precedence_and_raw_fallback() {
+    const DISTRIBUTION: &str = "catalog/retroarch/distributions/retroarch-1.21.0.json";
+    const FCEUMM_CORE: &str = "catalog/retroarch/cores/fceumm-fb919fb.json";
+    const CONFIG_ROW: &str = "config.video_threaded";
+    const CORE_ROW: &str = "coreOptions.fceumm.fceumm_game_genie";
+
+    let scratch = TempRoot::from_fixture("protocol-value-labels");
+    make_presentation_row_choice(&scratch, CONFIG_ROW);
+    make_presentation_row_choice(&scratch, CORE_ROW);
+
+    let root = Root::load(scratch.path()).expect("root without value labels loads");
+    let document = options_document(&root, "nes", None).expect("options without value labels");
+    assert_eq!(
+        row(&document, CONFIG_ROW).get("choices"),
+        Some(
+            &parse(r#"[{"value":"true","label":"true"},{"value":"false","label":"false"}]"#)
+                .expect("raw config choices")
+        )
+    );
+    assert_eq!(
+        row(&document, CORE_ROW).get("choices"),
+        Some(
+            &parse(
+                r#"[{"value":"disabled","label":"disabled"},{"value":"enabled","label":"enabled"}]"#
+            )
+            .expect("raw core choices")
+        )
+    );
+
+    set_option_value_labels(
+        &scratch,
+        DISTRIBUTION,
+        "config",
+        &[("true", "On"), ("false", "Off")],
+    );
+    set_option_value_labels(
+        &scratch,
+        FCEUMM_CORE,
+        "options",
+        &[("disabled", "Off"), ("enabled", "On")],
+    );
+    let root = Root::load(scratch.path()).expect("root with value labels loads");
+    let document = options_document(&root, "nes", None).expect("options with value labels");
+    assert_eq!(
+        row(&document, CONFIG_ROW).get("choices"),
+        Some(
+            &parse(r#"[{"value":"true","label":"On"},{"value":"false","label":"Off"}]"#)
+                .expect("metadata config choices")
+        )
+    );
+    assert_eq!(
+        row(&document, CORE_ROW).get("choices"),
+        Some(
+            &parse(r#"[{"value":"disabled","label":"Off"},{"value":"enabled","label":"On"}]"#)
+                .expect("metadata core choices")
+        )
+    );
+
+    set_option_value_labels(&scratch, DISTRIBUTION, "config", &[("false", "Off")]);
+    let root = Root::load(scratch.path()).expect("root with partial value labels loads");
+    let document = options_document(&root, "nes", None).expect("options with partial labels");
+    assert_eq!(
+        row(&document, CONFIG_ROW).get("choices"),
+        Some(
+            &parse(r#"[{"value":"true","label":"true"},{"value":"false","label":"Off"}]"#)
+                .expect("partial metadata config choices")
+        )
+    );
+
+    set_option_value_labels(
+        &scratch,
+        DISTRIBUTION,
+        "config",
+        &[("true", "On"), ("false", "Off")],
+    );
+    set_presentation_row_values(&scratch, CONFIG_ROW, &[("true", "Threaded on")]);
+    set_presentation_row_values(&scratch, CORE_ROW, &[("enabled", "Cheat on")]);
+    let root = Root::load(scratch.path()).expect("root with presentation values loads");
+    let document =
+        options_document(&root, "nes", None).expect("options with presentation override");
+    assert_eq!(
+        row(&document, CONFIG_ROW).get("choices"),
+        Some(
+            &parse(r#"[{"value":"true","label":"Threaded on"},{"value":"false","label":"Off"}]"#)
+                .expect("presentation override config choices")
+        )
+    );
+    assert_eq!(
+        row(&document, CORE_ROW).get("choices"),
+        Some(
+            &parse(
+                r#"[{"value":"disabled","label":"Off"},{"value":"enabled","label":"Cheat on"}]"#
+            )
+            .expect("presentation override core choices")
+        )
+    );
 }
 
 #[test]

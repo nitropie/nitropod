@@ -20,6 +20,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use support::{fixture_root, TempRoot};
+use support_json::{array_mut, field_mut, fixture_json};
 
 const DOCUMENT_FIXTURES: [(DocumentKind, &str); 11] = [
     (
@@ -64,12 +65,6 @@ fn remove_fixture_file(temp: &TempRoot, relative: &str) {
         .unwrap_or_else(|error| panic!("remove {}: {}", relative, error));
 }
 
-fn fixture_json(relative: &str) -> Json {
-    let text = fs::read_to_string(fixture_root().join(relative))
-        .unwrap_or_else(|error| panic!("read fixture {}: {}", relative, error));
-    parse(&text).unwrap_or_else(|error| panic!("parse fixture {}: {}", relative, error))
-}
-
 fn load_fixture() -> Root {
     Root::load(&fixture_root()).expect("fixture root must load")
 }
@@ -91,21 +86,6 @@ fn collect_test_json_files(base: &Path, directory: &Path, files: &mut Vec<(Strin
                 .replace('\\', "/");
             files.push((relative, path));
         }
-    }
-}
-
-fn field_mut<'a>(value: &'a mut Json, key: &str) -> &'a mut Json {
-    value
-        .as_object_mut()
-        .expect("object")
-        .get_mut(key)
-        .unwrap_or_else(|| panic!("missing field {}", key))
-}
-
-fn array_mut(value: &mut Json) -> &mut Vec<Json> {
-    match value {
-        Json::Array(items) => items,
-        _ => panic!("expected array"),
     }
 }
 
