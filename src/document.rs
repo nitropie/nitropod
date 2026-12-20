@@ -828,30 +828,13 @@ fn parse_option_def(
     }
     let apply = match object.get("apply") {
         None => None,
-        Some(apply_value) => {
-            let apply_object = object_value(apply_value, "apply", schema_id, location)?;
-            let mut apply = BTreeMap::new();
-            for (option_value, actions_value) in apply_object {
-                if !value_type.values().iter().any(|item| item == option_value) {
-                    return Err(invalid(
-                        location,
-                        schema_id,
-                        format!(
-                            "option \"{}\" apply value \"{}\" is not one of its values",
-                            key, option_value
-                        ),
-                    ));
-                }
-                let actions_array =
-                    array_value(actions_value, "apply actions", schema_id, location)?;
-                let mut actions = Vec::new();
-                for action_value in actions_array {
-                    actions.push(parse_action(action_value, schema_id, location)?);
-                }
-                apply.insert(option_value.clone(), actions);
-            }
-            Some(apply)
-        }
+        Some(apply_value) => Some(parse_option_apply(
+            apply_value,
+            &key,
+            &value_type,
+            schema_id,
+            location,
+        )?),
     };
     Ok(OptionDef {
         key,
@@ -861,6 +844,48 @@ fn parse_option_def(
         metadata,
         apply,
     })
+}
+
+fn parse_option_apply(
+    value: &Json,
+    key: &str,
+    value_type: &ValueType,
+    schema_id: &str,
+    location: &str,
+) -> Result<BTreeMap<String, Vec<Action>>, DocumentError> {
+    let apply_object = object_value(value, "apply", schema_id, location)?;
+    let mut apply = BTreeMap::new();
+    for (option_value, actions_value) in apply_object {
+        if !value_type.values().iter().any(|item| item == option_value) {
+            return Err(invalid(
+                location,
+                schema_id,
+                format!(
+                    "option \"{}\" apply value \"{}\" is not one of its values",
+                    key, option_value
+                ),
+            ));
+        }
+        let actions_array = array_value(actions_value, "apply actions", schema_id, location)?;
+        let mut actions = Vec::new();
+        for action_value in actions_array {
+            actions.push(parse_action(action_value, schema_id, location)?);
+        }
+        apply.insert(option_value.clone(), actions);
+    }
+    Ok(apply)
+}
+
+pub(crate) fn parse_core_option_apply(
+    key: &str,
+    value: &Json,
+    value_type: &ValueType,
+) -> Result<Option<BTreeMap<String, Vec<Action>>>, DocumentError> {
+    let schema_id = RETROARCH_CORE_SCHEMA_ID;
+    let location = "<json>";
+    schema::validate_core_option_apply_schema(value)
+        .map_err(|error| invalid(location, schema_id, error))?;
+    parse_option_apply(value, key, value_type, schema_id, location).map(Some)
 }
 
 fn parse_option_defs(

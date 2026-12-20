@@ -53,6 +53,26 @@ pub fn validate_schema(name: &str, instance: &Json) -> Result<(), String> {
     validate(&schema, instance).map_err(|error| format!("{} schema violation: {}", name, error))
 }
 
+pub(crate) fn validate_core_option_apply_schema(instance: &Json) -> Result<(), String> {
+    let schema_name = "nitropod.retroarch.core";
+    let schema = json::parse(RETROARCH_CORE_SCHEMA)
+        .map_err(|error| format!("invalid schema {}: {}", schema_name, error))?;
+    let apply_schema = schema
+        .get("properties")
+        .and_then(|properties| properties.get("options"))
+        .and_then(|options| options.get("items"))
+        .and_then(|items| items.get("properties"))
+        .and_then(|properties| properties.get("apply"))
+        .ok_or_else(|| {
+            format!(
+                "invalid schema {}: missing option apply schema",
+                schema_name
+            )
+        })?;
+    validate(apply_schema, instance)
+        .map_err(|error| format!("{} schema violation: {}", schema_name, error))
+}
+
 pub fn validate(schema: &Json, instance: &Json) -> Result<(), String> {
     validate_at(schema, instance, "$")
 }
