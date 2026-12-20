@@ -24,3 +24,6 @@ result*
 devenv.local.nix
 devenv.local.yaml
 .pre-commit-config.yaml
+
+# Agent skills linked by the devenv agents profile
+/.*/skills/
