@@ -1,10 +1,11 @@
 //! Loader and reference resolver for a nitropod root directory.
 
 use crate::document::{
-    self, Action, Aliases, CatalogRef, DocumentError, DocumentKind, GenericExecutable,
-    GenericTemplate, IdKind, Presentation, Preset, RefKind, RetroarchCore, RetroarchDistribution,
-    RetroarchTemplate, Rule, RuleConsequence, SelectionPath, SelectionValue, SystemFile,
-    SystemIndex, Tool, GENERIC_TEMPLATE_SCHEMA_ID, PRESET_SCHEMA_ID, SYSTEM_SCHEMA_ID,
+    self, Action, Aliases, CatalogRef, Condition, ConfigExposure, DocumentError, DocumentKind,
+    GenericExecutable, GenericTemplate, IdKind, OptionDef, Presentation, Preset, RefKind,
+    RetroarchCore, RetroarchDistribution, RetroarchTemplate, Rule, RuleConsequence, SelectionPath,
+    SelectionValue, SystemFile, SystemIndex, Tool, GENERIC_TEMPLATE_SCHEMA_ID, PRESET_SCHEMA_ID,
+    RETROARCH_TEMPLATE_SCHEMA_ID, SYSTEM_SCHEMA_ID,
 };
 use crate::json::{self, Json};
 
@@ -355,6 +356,164 @@ fn parse_root_document(
     }
 }
 
+type ResolvedCores<'a> = BTreeMap<String, Vec<&'a RetroarchCore>>;
+
+fn invalid_retroarch_template(location: &str, message: String) -> DocumentError {
+    DocumentError::InvalidDocument {
+        location: location.to_string(),
+        schema: RETROARCH_TEMPLATE_SCHEMA_ID.to_string(),
+        message,
+    }
+}
+
+fn core_option<'a>(core: &'a RetroarchCore, key: &str) -> Option<&'a OptionDef> {
+    core.options.iter().find(|option| option.key == key)
+}
+
+fn validate_per_core_exposure(
+    cores: &[&RetroarchCore],
+    location: &str,
+    exposure: &ConfigExposure,
+) -> Result<(), DocumentError> {
+    for key in &exposure.exposed {
+        for core in cores {
+            if core_option(core, key).is_none() {
+                return Err(invalid_retroarch_template(
+                    location,
+                    format!(
+                        "core \"{}@{}\" exposes unknown option \"{}\"",
+                        core.name, core.release, key
+                    ),
+                ));
+            }
+        }
+    }
+    for (key, value) in &exposure.fixed {
+        for core in cores {
+            let Some(option) = core_option(core, key) else {
+                return Err(invalid_retroarch_template(
+                    location,
+                    format!(
+                        "core \"{}@{}\" fixes unknown option \"{}\" to value \"{}\"",
+                        core.name, core.release, key, value
+                    ),
+                ));
+            };
+            if !option
+                .value_type
+                .values()
+                .iter()
+                .any(|allowed| allowed == value)
+            {
+                return Err(invalid_retroarch_template(
+                    location,
+                    format!(
+                        "core \"{}@{}\" fixes option \"{}\" to unknown value \"{}\"",
+                        core.name, core.release, key, value
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_rule_core_option(
+    resolved_cores: &ResolvedCores<'_>,
+    location: &str,
+    rule_id: &str,
+    path: &str,
+    equals: Option<&str>,
+) -> Result<(), DocumentError> {
+    let parsed = SelectionPath::parse(path).map_err(|error| {
+        invalid_retroarch_template(
+            location,
+            format!(
+                "rule \"{}\" has invalid path \"{}\": {}",
+                rule_id, path, error
+            ),
+        )
+    })?;
+    let SelectionPath::CoreOption { core, key } = parsed else {
+        return Ok(());
+    };
+    let comparison = equals
+        .map(|value| format!(" with value \"{}\"", value))
+        .unwrap_or_default();
+    let Some(cores) = resolved_cores.get(&core) else {
+        return Err(invalid_retroarch_template(
+            location,
+            format!(
+                "rule \"{}\" references unknown core \"{}\" in path \"{}\"{}",
+                rule_id, core, path, comparison
+            ),
+        ));
+    };
+    for resolved_core in cores {
+        let Some(option) = core_option(resolved_core, &key) else {
+            return Err(invalid_retroarch_template(
+                location,
+                format!(
+                    "rule \"{}\" references unknown option \"{}\" on core \"{}@{}\"{}",
+                    rule_id, key, resolved_core.name, resolved_core.release, comparison
+                ),
+            ));
+        };
+        if let Some(value) = equals {
+            if !option
+                .value_type
+                .values()
+                .iter()
+                .any(|allowed| allowed == value)
+            {
+                return Err(invalid_retroarch_template(
+                    location,
+                    format!(
+                        "rule \"{}\" compares option \"{}\" on core \"{}@{}\" to unknown value \"{}\"",
+                        rule_id, key, resolved_core.name, resolved_core.release, value
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_rule_condition_core_option(
+    resolved_cores: &ResolvedCores<'_>,
+    location: &str,
+    rule_id: &str,
+    condition: &Condition,
+) -> Result<(), DocumentError> {
+    validate_rule_core_option(
+        resolved_cores,
+        location,
+        rule_id,
+        &condition.path,
+        Some(&condition.equals),
+    )
+}
+
+fn validate_rule_core_options(
+    resolved_cores: &ResolvedCores<'_>,
+    location: &str,
+    rule: &Rule,
+) -> Result<(), DocumentError> {
+    validate_rule_condition_core_option(resolved_cores, location, &rule.id, &rule.trigger)?;
+    for condition in &rule.when {
+        validate_rule_condition_core_option(resolved_cores, location, &rule.id, condition)?;
+    }
+    match &rule.consequence {
+        RuleConsequence::RequiresPath(path) => {
+            validate_rule_core_option(resolved_cores, location, &rule.id, path, None)
+        }
+        RuleConsequence::Implies(condition) => {
+            validate_rule_condition_core_option(resolved_cores, location, &rule.id, condition)
+        }
+        RuleConsequence::RequiresTool(_) => Ok(()),
+    }
+}
+
 impl Root {
     pub fn load(directory: &Path) -> Result<Self, DocumentError> {
         let mut files = Vec::new();
@@ -652,10 +811,20 @@ impl Root {
                 &template.distribution.default,
                 &location,
             )?;
+            let mut resolved_cores: ResolvedCores<'_> = BTreeMap::new();
             for choice in &template.cores.choices {
-                self.require_catalog_ref(RefKind::Core, choice, &location)?;
+                let core = self.resolve_core_ref_at(choice, &location)?;
+                resolved_cores
+                    .entry(core.name.clone())
+                    .or_default()
+                    .push(core);
             }
             self.require_catalog_ref(RefKind::Core, &template.cores.default, &location)?;
+            for (core_name, exposure) in &template.cores.per_core {
+                if let Some(cores) = resolved_cores.get(core_name) {
+                    validate_per_core_exposure(cores, &location, exposure)?;
+                }
+            }
             for slot in &template.system_files {
                 for choice in &slot.choices {
                     if !self.system_files.contains_key(choice) {
@@ -677,6 +846,9 @@ impl Root {
                 }
             }
             self.validate_rules(&template.rules, &location)?;
+            for rule in &template.rules {
+                validate_rule_core_options(&resolved_cores, &location, rule)?;
+            }
         }
         Ok(())
     }
@@ -938,17 +1110,25 @@ impl Root {
             })
     }
 
-    pub fn resolve_core(&self, reference: &str) -> Result<&RetroarchCore, DocumentError> {
-        let parsed = Self::parse_request_ref(reference, RefKind::Core)?;
+    fn resolve_core_ref_at(
+        &self,
+        reference: &CatalogRef,
+        location: &str,
+    ) -> Result<&RetroarchCore, DocumentError> {
         let release =
-            self.resolve_name_at(RefKind::Core, &parsed.name, &parsed.version, "<resolve>")?;
+            self.resolve_name_at(RefKind::Core, &reference.name, &reference.version, location)?;
         self.cores
-            .get(&(parsed.name, release))
+            .get(&(reference.name.clone(), release))
             .ok_or_else(|| DocumentError::UnknownRef {
-                location: "<resolve>".to_string(),
+                location: location.to_string(),
                 kind: RefKind::Core,
                 reference: reference.to_string(),
             })
+    }
+
+    pub fn resolve_core(&self, reference: &str) -> Result<&RetroarchCore, DocumentError> {
+        let parsed = Self::parse_request_ref(reference, RefKind::Core)?;
+        self.resolve_core_ref_at(&parsed, "<resolve>")
     }
 
     pub fn resolve_executable(&self, reference: &str) -> Result<&GenericExecutable, DocumentError> {

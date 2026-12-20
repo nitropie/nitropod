@@ -225,6 +225,12 @@ fn setup_n64_retroarch(scratch: &TempRoot) {
               "type": {"enum": ["False", "True"]},
               "default": "False",
               "metadata": {"label": "Framebuffer emulation"}
+            }, {
+              "key": "mupen64plus_rsp",
+              "origin": "manual",
+              "type": {"enum": ["cxd4", "hle"]},
+              "default": "cxd4",
+              "metadata": {"label": "RSP plugin"}
             }]"#,
         )
         .expect("mupen options"),
@@ -531,6 +537,13 @@ fn setup_action_root(scratch: &TempRoot) {
                   }
                 ]
               }
+            },
+            {
+              "key": "fixed_core",
+              "origin": "manual",
+              "type": {"enum": ["fixedval", "otherval"]},
+              "default": "fixedval",
+              "metadata": {"label": "Fixed core option"}
             }
           ]
         }"##,
