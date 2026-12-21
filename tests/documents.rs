@@ -8,9 +8,11 @@ mod support_json;
 use nitropod::json::{parse, Json};
 use nitropod::schema;
 use nitropod::{
-    Action, CatalogRef, Condition, ConfigPlacement, DocumentError, DocumentKind, IdKind,
-    OptionOrigin, Preset, PresetOrigin, RefKind, RetroarchDistribution, Root, RuleConsequence,
-    SelectionValue, TemplateRef, ValueType, PRESET_SCHEMA_ID, RETROARCH_DISTRIBUTION_SCHEMA_ID,
+    Action, CatalogRef, Condition, ConfigPlacement, DocumentError, DocumentKind, GenericTemplate,
+    IdKind, OptionOrigin, Preset, PresetOrigin, RefKind, RetroarchDistribution, RetroarchTemplate,
+    Root, RuleConsequence, SelectionValue, StdinPolicy, TemplateRef, ValueType,
+    GENERIC_TEMPLATE_SCHEMA_ID, PRESET_SCHEMA_ID, RETROARCH_DISTRIBUTION_SCHEMA_ID,
+    RETROARCH_TEMPLATE_SCHEMA_ID,
 };
 
 use std::collections::BTreeSet;
@@ -1613,4 +1615,61 @@ fn retroarch_distribution_config_placement_schema_and_parser_agree() {
         .expect("schema engine has no uniqueItems");
     let error = RetroarchDistribution::from_json(&duplicate).expect_err("duplicate config key");
     assert_eq!(error.code(), "duplicate_id");
+}
+
+#[test]
+fn retroarch_template_launch_stdin_schema_and_parser_agree() {
+    let original = fixture_json("templates/nes/retroarch.json");
+    let parsed = RetroarchTemplate::from_json(&original).expect("absent launch");
+    assert_eq!(parsed.launch_stdin, StdinPolicy::Inherit);
+
+    for (value, expected) in [
+        (r#"{"stdin":"inherit"}"#, StdinPolicy::Inherit),
+        (r#"{"stdin":"null"}"#, StdinPolicy::Null),
+    ] {
+        let mut document = original.clone();
+        document.insert("launch", parse(value).expect("launch policy"));
+        schema::validate_schema(RETROARCH_TEMPLATE_SCHEMA_ID, &document)
+            .expect("valid launch schema");
+        assert_eq!(
+            RetroarchTemplate::from_json(&document)
+                .expect("valid launch parse")
+                .launch_stdin,
+            expected
+        );
+    }
+
+    for invalid in [
+        Json::Object(Default::default()),
+        parse(r#"{"stdin":"discard"}"#).expect("unknown stdin policy"),
+        parse(r#"{"stdin":"inherit","unknown":true}"#).expect("unknown launch member"),
+        parse(r#"{"stdin":null}"#).expect("null stdin value"),
+        Json::Null,
+    ] {
+        let mut document = original.clone();
+        document.insert("launch", invalid);
+        assert!(
+            schema::validate_schema(RETROARCH_TEMPLATE_SCHEMA_ID, &document).is_err(),
+            "schema accepted malformed launch"
+        );
+        let error = RetroarchTemplate::from_json(&document).expect_err("malformed launch");
+        assert_eq!(error.code(), "invalid_document");
+    }
+
+    let generic = fixture_json("templates/n64/mupen64plus-standalone.json");
+    schema::validate_schema(GENERIC_TEMPLATE_SCHEMA_ID, &generic)
+        .expect("generic template schema unaffected");
+    assert_eq!(
+        GenericTemplate::from_json(&generic)
+            .expect("generic template parse")
+            .id,
+        "n64-mupen64plus-standalone"
+    );
+    let mut generic_with_launch = generic;
+    generic_with_launch.insert(
+        "launch",
+        parse(r#"{"stdin":"null"}"#).expect("generic launch policy"),
+    );
+    assert!(schema::validate_schema(GENERIC_TEMPLATE_SCHEMA_ID, &generic_with_launch).is_err());
+    assert!(GenericTemplate::from_json(&generic_with_launch).is_err());
 }

@@ -60,6 +60,30 @@ composes them byte-for-byte as before; an older strict nitropod rejects
 documents carrying `configPlacement` because distribution documents reject
 additional properties, so the root and configurator must move together.
 
+## Template launch stdin
+
+A `nitropod.retroarch.template` document may set an optional `launch` object
+with a required `stdin` field:
+
+```json
+"launch": {
+  "stdin": "null"
+}
+```
+
+`stdin` is either `"inherit"` or `"null"`. When `launch` is absent or
+`stdin` is `"inherit"`, launch stdin is inherited and canonical output omits
+`launch`. `"null"` makes `nitropod run` redirect stdin (fd 0) to `/dev/null`
+before executing the emulator on Unix; the emulator keeps the PID and stdout
+and stderr are untouched. Once `/dev/null` setup succeeds, the calling
+process's fd 0 stays replaced even if the exec subsequently fails. Inherit
+performs no fd setup, and non-Unix targets ignore the policy. The `launch`
+object is strict and rejects unknown keys, unknown values and an empty object.
+A newer nitropod accepts old documents without the field and emits them
+byte-for-byte as before; an older strict nitropod rejects documents carrying
+`launch` because template documents reject additional properties, so the root
+and configurator must move together.
+
 ## Development
 
 Development uses [devenv](https://devenv.sh). On macOS and Linux:

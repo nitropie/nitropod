@@ -2,7 +2,12 @@
 
 mod support;
 
+#[path = "support/json.rs"]
+mod support_json;
+
+use nitropod::json::{parse, Json};
 use nitropod::launch::{build_argv, LaunchError, LaunchRuntime, OWNER_RECORD_FILE};
+use nitropod::StdinPolicy;
 
 use std::ffi::OsString;
 use std::fs;
@@ -12,13 +17,34 @@ use std::process::Command;
 use support::TempRoot;
 
 #[cfg(unix)]
+use std::io::{Read, Write};
+#[cfg(unix)]
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 #[cfg(target_os = "linux")]
 use std::os::unix::fs::symlink;
 #[cfg(unix)]
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
+#[cfg(unix)]
+use std::os::unix::io::FromRawFd;
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
+#[cfg(unix)]
+use std::process::Stdio;
+
+#[cfg(unix)]
+unsafe extern "C" {
+    fn close(fd: i32) -> i32;
+    fn dup(fd: i32) -> i32;
+    fn fcntl(fd: i32, cmd: i32, ...) -> i32;
+    fn pipe(fds: *mut i32) -> i32;
+}
+
+#[cfg(unix)]
+const F_GETFD: i32 = 1;
+#[cfg(unix)]
+const FD_CLOEXEC: i32 = 1;
+#[cfg(unix)]
+const EBADF: i32 = 9;
 #[cfg(target_os = "linux")]
 use std::os::unix::process::ExitStatusExt;
 #[cfg(target_os = "linux")]
@@ -839,6 +865,468 @@ fn launch_exec_child() {
     panic!("exec unexpectedly returned: {}", error);
 }
 
+#[cfg(unix)]
+const STDIN_PAYLOAD: &str = "nitropod-stdin-payload\n";
+
+#[cfg(unix)]
+fn hex_bytes(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    let mut output = String::new();
+    for byte in bytes {
+        write!(output, "{:02x}", byte).expect("write hex");
+    }
+    output
+}
+
+#[cfg(unix)]
+fn parse_probe_record(path: &Path) -> (u32, String, bool, Vec<u8>) {
+    let text =
+        fs::read_to_string(path).unwrap_or_else(|error| panic!("read {:?}: {}", path, error));
+    let mut pid = None;
+    let mut kind = None;
+    let mut devnull = None;
+    let mut data_hex = None;
+    for line in text.lines() {
+        let (key, value) = line.split_once('=').expect("probe record key=value");
+        match key {
+            "pid" => pid = Some(value.parse::<u32>().expect("probe pid")),
+            "kind" => kind = Some(value.to_string()),
+            "devnull" => devnull = Some(value.parse::<bool>().expect("probe devnull")),
+            "data_hex" => data_hex = Some(value.to_string()),
+            other => panic!("unexpected probe record key {:?}", other),
+        }
+    }
+    let data_hex = data_hex.expect("probe data_hex");
+    let mut data = Vec::new();
+    for index in (0..data_hex.len()).step_by(2) {
+        data.push(
+            u8::from_str_radix(&data_hex[index..index + 2], 16).expect("probe data hex byte"),
+        );
+    }
+    (
+        pid.expect("probe pid"),
+        kind.expect("probe kind"),
+        devnull.expect("probe devnull"),
+        data,
+    )
+}
+
+#[cfg(unix)]
+fn prepare_retroarch_launch_root(
+    scratch: &TempRoot,
+    null_policy: bool,
+) -> (PathBuf, PathBuf, PathBuf) {
+    let wrapper = scratch.path().join("emulator-wrapper.sh");
+    fs::write(
+        &wrapper,
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$LAUNCH_STDIN_ARGV_RECORD\"\nexec \"$LAUNCH_STDIN_TEST_BIN\" --ignored --exact launch_stdin_probe_child --nocapture\n",
+    )
+    .expect("write wrapper");
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).expect("chmod wrapper");
+    let base_dir = scratch.path().join("base");
+    fs::create_dir_all(&base_dir).expect("create base dir");
+    let base_config = base_dir.join("retroarch.cfg");
+    let fixture_base =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/retroarch/base-retroarch.cfg");
+    fs::copy(&fixture_base, &base_config).expect("copy base config");
+    scratch.mutate(
+        "catalog/retroarch/distributions/retroarch-1.21.0.json",
+        |document| {
+            document.insert("exec", Json::String(wrapper.to_string_lossy().into_owned()));
+            document.insert(
+                "baseConfig",
+                Json::String(base_config.to_string_lossy().into_owned()),
+            );
+        },
+    );
+    if null_policy {
+        scratch.mutate("templates/nes/retroarch.json", |document| {
+            document.insert(
+                "launch",
+                parse(r#"{"stdin":"null"}"#).expect("launch policy"),
+            );
+        });
+    }
+    let content = scratch.path().join("game.nes");
+    fs::write(&content, b"rom-bytes").expect("write content");
+    let preset = scratch
+        .path()
+        .join("presets/nes/0f1e2d3c-4b5a-5c6d-8e7f-000000000001.json");
+    (scratch.path().to_path_buf(), preset, content)
+}
+
+#[cfg(unix)]
+fn stdin_pipe(payload: &[u8]) -> (Stdio, fs::File) {
+    let mut fds = [0i32; 2];
+    assert_eq!(unsafe { pipe(fds.as_mut_ptr()) }, 0, "pipe failed");
+    let read_end = unsafe { fs::File::from_raw_fd(fds[0]) };
+    let mut write_end = unsafe { fs::File::from_raw_fd(fds[1]) };
+    let parent_read_fd = unsafe { dup(fds[0]) };
+    assert!(parent_read_fd >= 0, "dup pipe read end failed");
+    let parent_read = unsafe { fs::File::from_raw_fd(parent_read_fd) };
+    write_end
+        .write_all(payload)
+        .expect("write stdin pipe payload");
+    drop(write_end);
+    (Stdio::from(read_end), parent_read)
+}
+
+#[cfg(unix)]
+fn run_stdin_cli_case(label: &str, null_policy: bool) {
+    let scratch = TempRoot::from_fixture(&format!("launch-cli-stdin-{}", label));
+    let (root, preset, content) = prepare_retroarch_launch_root(&scratch, null_policy);
+    let home = scratch.path().join("home");
+    let runtime = scratch.path().join("runtime");
+    let tmp = scratch.path().join("tmp");
+    fs::create_dir_all(&home).expect("create HOME");
+    fs::create_dir_all(&runtime).expect("create runtime");
+    fs::create_dir_all(&tmp).expect("create tmp");
+    let argv_record = scratch.path().join("argv-record.txt");
+    let probe_record = scratch.path().join("probe-record.txt");
+    let test_bin = std::env::current_exe().expect("current test executable");
+    let (child_stdin, mut parent_read) = stdin_pipe(STDIN_PAYLOAD.as_bytes());
+    let mut command = Command::new(env!("CARGO_BIN_EXE_nitropod"));
+    command
+        .arg("--root")
+        .arg(&root)
+        .args(["run", "--system", "nes", "--config"])
+        .arg(&preset)
+        .arg("--")
+        .arg(&content)
+        .stdin(child_stdin)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .env("HOME", &home)
+        .env("XDG_RUNTIME_DIR", &runtime)
+        .env("TMPDIR", &tmp)
+        .env("LAUNCH_STDIN_TEST_BIN", &test_bin)
+        .env("LAUNCH_STDIN_ARGV_RECORD", &argv_record)
+        .env("LAUNCH_STDIN_PROBE_RECORD", &probe_record);
+    let child = command.spawn().expect("spawn nitropod run");
+    let spawned_pid = child.id();
+    let output = child.wait_with_output().expect("wait nitropod run");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "nitropod run failed status {:?} stdout={} stderr={}",
+        output.status.code(),
+        stdout,
+        stderr
+    );
+    assert!(
+        stdout.contains("STUB-OUT-SENTINEL"),
+        "stdout missing sentinel: {}",
+        stdout
+    );
+    assert!(
+        stderr.contains("STUB-ERR-SENTINEL"),
+        "stderr missing sentinel: {}",
+        stderr
+    );
+    let (pid, kind, devnull, data) = parse_probe_record(&probe_record);
+    assert_eq!(pid, spawned_pid, "emulator PID");
+    if null_policy {
+        assert_eq!(kind, "char");
+        assert!(devnull, "fd 0 must be /dev/null");
+        assert!(data.is_empty(), "null stdin must read EOF");
+    } else {
+        assert_eq!(kind, "fifo");
+        assert!(!devnull, "inherited stdin must not be /dev/null");
+        assert_eq!(data, STDIN_PAYLOAD.as_bytes());
+    }
+    let mut remaining = Vec::new();
+    parent_read
+        .read_to_end(&mut remaining)
+        .expect("read parent pipe");
+    if null_policy {
+        assert_eq!(
+            remaining,
+            STDIN_PAYLOAD.as_bytes(),
+            "null stdin must leave payload unconsumed"
+        );
+    } else {
+        assert!(
+            remaining.is_empty(),
+            "inherit stdin must consume the payload"
+        );
+    }
+    let argv_text = fs::read_to_string(&argv_record).expect("read argv record");
+    assert!(
+        argv_text
+            .lines()
+            .any(|line| line == content.to_string_lossy()),
+        "emulator argv record missing content path: {}",
+        argv_text
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn launch_cli_null_stdin_policy_uses_devnull_and_preserves_payload() {
+    run_stdin_cli_case("null", true);
+}
+
+#[test]
+#[cfg(unix)]
+fn launch_cli_inherit_stdin_policy_delivers_payload() {
+    run_stdin_cli_case("inherit", false);
+}
+
+#[test]
+#[ignore]
+#[cfg(unix)]
+fn launch_stdin_probe_child() {
+    let Some(record_path) = std::env::var_os("LAUNCH_STDIN_PROBE_RECORD") else {
+        return;
+    };
+    let stdin = std::mem::ManuallyDrop::new(unsafe { fs::File::from_raw_fd(0) });
+    let metadata = stdin.metadata().expect("fstat stdin");
+    let kind = if metadata.file_type().is_char_device() {
+        "char"
+    } else if metadata.file_type().is_fifo() {
+        "fifo"
+    } else {
+        "other"
+    };
+    let null_metadata = fs::metadata("/dev/null").expect("metadata /dev/null");
+    let devnull = metadata.file_type().is_char_device() && metadata.rdev() == null_metadata.rdev();
+    let mut data = Vec::new();
+    let mut reader: &fs::File = &stdin;
+    reader.read_to_end(&mut data).expect("read stdin");
+    let record = format!(
+        "pid={}\nkind={}\ndevnull={}\ndata_hex={}\n",
+        std::process::id(),
+        kind,
+        devnull,
+        hex_bytes(&data)
+    );
+    fs::write(record_path, record).expect("write probe record");
+    let mut stdout = std::io::stdout();
+    let _ = stdout.write_all(b"STUB-OUT-SENTINEL");
+    let _ = stdout.flush();
+    let mut stderr = std::io::stderr();
+    let _ = stderr.write_all(b"STUB-ERR-SENTINEL");
+    let _ = stderr.flush();
+}
+
+#[test]
+#[cfg(unix)]
+fn launch_stdin_closed_fd_branch_reaches_devnull_without_cloexec() {
+    let scratch = TempRoot::from_fixture("launch-stdin-closed-branch");
+    let test_bin = std::env::current_exe().expect("current test executable");
+    let output = Command::new(test_bin)
+        .args([
+            "--ignored",
+            "--exact",
+            "launch_stdin_closed_branch_child",
+            "--nocapture",
+        ])
+        .env("LAUNCH_STDIN_CLOSED_BRANCH", "1")
+        .env("HOME", scratch.path())
+        .output()
+        .expect("run closed branch child");
+    assert!(
+        output.status.success(),
+        "closed branch child failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+#[ignore]
+#[cfg(unix)]
+fn launch_stdin_closed_branch_child() {
+    if std::env::var_os("LAUNCH_STDIN_CLOSED_BRANCH").is_none() {
+        return;
+    }
+    unsafe {
+        close(0);
+    }
+    let flags = unsafe { fcntl(0, F_GETFD) };
+    assert!(flags < 0, "fd 0 must be closed before setup");
+    assert_eq!(
+        std::io::Error::last_os_error().raw_os_error(),
+        Some(EBADF),
+        "closed fd 0 must report EBADF"
+    );
+    nitropod::launch::setup_null_stdin().expect("setup null stdin");
+    let stdin = std::mem::ManuallyDrop::new(unsafe { fs::File::from_raw_fd(0) });
+    let metadata = stdin.metadata().expect("fstat fd 0 after setup");
+    assert!(
+        metadata.file_type().is_char_device(),
+        "fd 0 must be a character device"
+    );
+    assert_eq!(
+        metadata.rdev(),
+        fs::metadata("/dev/null")
+            .expect("metadata /dev/null")
+            .rdev(),
+        "fd 0 must be /dev/null"
+    );
+    let flags = unsafe { fcntl(0, F_GETFD) };
+    assert!(flags >= 0, "fd 0 flags must be readable");
+    assert_eq!(flags & FD_CLOEXEC, 0, "FD_CLOEXEC must be clear on fd 0");
+}
+
+#[test]
+#[cfg(unix)]
+fn launch_stdin_closed_fd_exec_reaches_devnull() {
+    let scratch = TempRoot::from_fixture("launch-stdin-closed-exec");
+    let runtime_base = runtime_base(&scratch, "runtime");
+    let record = scratch.path().join("probe-record.txt");
+    let test_bin = std::env::current_exe().expect("current test executable");
+    let child = Command::new(test_bin)
+        .args([
+            "--ignored",
+            "--exact",
+            "launch_stdin_closed_exec_child",
+            "--nocapture",
+        ])
+        .env("LAUNCH_STDIN_CLOSED_EXEC", "1")
+        .env("LAUNCH_STDIN_PROBE_RECORD", &record)
+        .env("XDG_RUNTIME_DIR", &runtime_base)
+        .env("HOME", scratch.path())
+        .spawn()
+        .expect("spawn closed exec child");
+    let spawned_pid = child.id();
+    let output = child.wait_with_output().expect("wait closed exec child");
+    assert!(
+        output.status.success(),
+        "closed exec child failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let (pid, kind, devnull, data) = parse_probe_record(&record);
+    assert_eq!(pid, spawned_pid, "exec must keep PID");
+    assert_eq!(kind, "char");
+    assert!(devnull, "fd 0 must be /dev/null");
+    assert!(data.is_empty(), "fd 0 must read EOF");
+}
+
+#[test]
+#[ignore]
+#[cfg(unix)]
+fn launch_stdin_closed_exec_child() {
+    if std::env::var_os("LAUNCH_STDIN_CLOSED_EXEC").is_none() {
+        return;
+    }
+    unsafe {
+        close(0);
+    }
+    let runtime = LaunchRuntime::create().expect("create launch runtime");
+    let test_bin = std::env::current_exe()
+        .expect("current test executable")
+        .to_string_lossy()
+        .into_owned();
+    let args = vec![
+        "--ignored".to_string(),
+        "--exact".to_string(),
+        "launch_stdin_probe_child".to_string(),
+        "--nocapture".to_string(),
+    ];
+    let error = runtime.exec_with_prefix(&test_bin, &[], &args, None, StdinPolicy::Null);
+    panic!("exec unexpectedly returned: {}", error);
+}
+
+#[test]
+#[cfg(unix)]
+fn launch_stdin_null_missing_executable_preserves_classification() {
+    let scratch = TempRoot::from_fixture("launch-stdin-null-missing");
+    let runtime_base = runtime_base(&scratch, "runtime");
+    let missing = scratch.path().join("missing-emulator");
+    let test_bin = std::env::current_exe().expect("current test executable");
+    let output = Command::new(test_bin)
+        .args([
+            "--ignored",
+            "--exact",
+            "launch_stdin_null_missing_child",
+            "--nocapture",
+        ])
+        .env("LAUNCH_STDIN_NULL_MISSING", "1")
+        .env("LAUNCH_STDIN_NULL_MISSING_PROGRAM", &missing)
+        .env("XDG_RUNTIME_DIR", &runtime_base)
+        .env("HOME", scratch.path())
+        .output()
+        .expect("run null missing child");
+    assert!(
+        output.status.success(),
+        "null missing child failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+#[ignore]
+#[cfg(unix)]
+fn launch_stdin_null_missing_child() {
+    if std::env::var_os("LAUNCH_STDIN_NULL_MISSING").is_none() {
+        return;
+    }
+    let program = std::env::var("LAUNCH_STDIN_NULL_MISSING_PROGRAM").expect("missing program");
+    let runtime = LaunchRuntime::create().expect("create launch runtime");
+    let root = runtime.path().to_path_buf();
+    let error = runtime.exec_with_prefix(&program, &[], &[], None, StdinPolicy::Null);
+    assert_eq!(
+        error,
+        LaunchError::MissingExecutable {
+            program: program.clone(),
+        }
+    );
+    assert_eq!(error.code(), "exec_failed");
+    assert_eq!(
+        error.to_string(),
+        format!("emulator executable \"{}\" does not exist", program)
+    );
+    assert!(!root.exists());
+}
+
+#[test]
+#[cfg(unix)]
+fn launch_stdin_null_path_search_skips_non_executable_entry() {
+    let scratch = TempRoot::from_fixture("launch-stdin-null-path");
+    let runtime_base = runtime_base(&scratch, "runtime");
+    let first = scratch.path().join("first");
+    fs::create_dir(&first).expect("create first PATH dir");
+    fs::write(first.join("emulator"), b"#!/bin/sh\nexit 99\n").expect("write non-executable");
+    fs::set_permissions(first.join("emulator"), fs::Permissions::from_mode(0o644))
+        .expect("chmod non-executable");
+    let second = scratch.path().join("second");
+    fs::create_dir(&second).expect("create second PATH dir");
+    let record = scratch.path().join("recorded");
+    fs::write(
+        second.join("emulator"),
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"{}\"\nexit 5\n",
+            record.display()
+        ),
+    )
+    .expect("write executable stub");
+    fs::set_permissions(second.join("emulator"), fs::Permissions::from_mode(0o755))
+        .expect("chmod executable stub");
+    let path_value = format!("{}:{}", first.display(), second.display());
+    let test_bin = std::env::current_exe().expect("current test executable");
+    let output = Command::new(test_bin)
+        .args([
+            "--ignored",
+            "--exact",
+            "launch_path_search_child",
+            "--nocapture",
+        ])
+        .env("LAUNCH_PATH_CHILD_MODE", "null-two-entry")
+        .env("PATH", &path_value)
+        .env("XDG_RUNTIME_DIR", &runtime_base)
+        .env("HOME", scratch.path())
+        .output()
+        .expect("run null PATH child");
+    assert_eq!(
+        output.status.code(),
+        Some(5),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read_to_string(&record).expect("read record"), "probe\n");
+}
+
 #[test]
 fn launch_exec_searches_path_past_non_executable_entry() {
     let scratch = TempRoot::from_fixture("launch-path-two-entry");
@@ -1027,6 +1515,13 @@ fn launch_path_search_child() {
         "two-entry" | "permission-denied-entry" => {
             runtime.exec("emulator", &["probe".to_string()], None)
         }
+        "null-two-entry" => runtime.exec_with_prefix(
+            "emulator",
+            &[],
+            &["probe".to_string()],
+            None,
+            StdinPolicy::Null,
+        ),
         "empty-component" => runtime.exec("emulator", &[], None),
         "default" => runtime.exec("sh", &["-c".to_string(), "exit 6".to_string()], None),
         other => panic!("unknown path child mode {:?}", other),

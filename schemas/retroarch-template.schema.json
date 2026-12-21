@@ -98,6 +98,14 @@
         }
       }
     },
+    "launch": {
+      "type": "object",
+      "required": ["stdin"],
+      "additionalProperties": false,
+      "properties": {
+        "stdin": { "type": "string", "enum": ["inherit", "null"] }
+      }
+    },
     "rules": {
       "type": "array",
       "items": {

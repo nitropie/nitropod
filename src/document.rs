@@ -1526,6 +1526,37 @@ fn parse_rule(value: &Json, schema_id: &str, location: &str) -> Result<Rule, Doc
     })
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StdinPolicy {
+    Inherit,
+    Null,
+}
+
+fn parse_launch_stdin(
+    value: &Json,
+    schema_id: &str,
+    location: &str,
+) -> Result<StdinPolicy, DocumentError> {
+    let object = object_value(value, "launch", schema_id, location)?;
+    if object.len() != 1 || !object.contains_key("stdin") {
+        return Err(invalid(
+            location,
+            schema_id,
+            "launch must contain only the stdin field",
+        ));
+    }
+    let stdin = string_field(object, "stdin", schema_id, location)?;
+    match stdin {
+        "inherit" => Ok(StdinPolicy::Inherit),
+        "null" => Ok(StdinPolicy::Null),
+        other => Err(invalid(
+            location,
+            schema_id,
+            format!("unknown launch stdin policy \"{}\"", other),
+        )),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RetroarchTemplate {
     pub id: String,
@@ -1535,6 +1566,7 @@ pub struct RetroarchTemplate {
     pub cores: CoreChoices,
     pub system_files: Vec<SystemFileSlot>,
     pub rules: Vec<Rule>,
+    pub launch_stdin: StdinPolicy,
 }
 
 impl RetroarchTemplate {
@@ -1588,6 +1620,10 @@ impl RetroarchTemplate {
             .get("rules")
             .ok_or_else(|| invalid(location, schema_id, "missing field \"rules\""))?;
         let rules = parse_rules(rules_value, schema_id, location)?;
+        let launch_stdin = match object.get("launch") {
+            None => StdinPolicy::Inherit,
+            Some(value) => parse_launch_stdin(value, schema_id, location)?,
+        };
         Ok(RetroarchTemplate {
             id,
             system,
@@ -1596,6 +1632,7 @@ impl RetroarchTemplate {
             cores,
             system_files,
             rules,
+            launch_stdin,
         })
     }
 }

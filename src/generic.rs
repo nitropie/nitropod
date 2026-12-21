@@ -1,6 +1,6 @@
 //! Generic handler composition.
 
-use crate::document::{Action, GenericTemplate, SelectionValue};
+use crate::document::{Action, GenericTemplate, SelectionValue, StdinPolicy};
 use crate::evaluation::EffectiveConfig;
 use crate::handler::{Handler, HandlerError, LaunchPlan};
 use crate::root::{Root, TemplateRef};
@@ -92,5 +92,6 @@ fn compose_generic(
         prefix_args,
         files: Vec::new(),
         links: Vec::new(),
+        stdin: StdinPolicy::Inherit,
     })
 }

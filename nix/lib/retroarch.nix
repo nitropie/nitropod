@@ -298,6 +298,26 @@ let
     else
       { postIncludeKeys = keys; };
 
+  normalizeLaunch =
+    context: value:
+    let
+      object = ensureKeys context [ "stdin" ] (requireAttrs context value);
+      stdinValue = requireNonEmptyString "${context}.stdin" (
+        object.stdin or (fail "${context} is missing stdin")
+      );
+    in
+    if
+      !(elem stdinValue [
+        "inherit"
+        "null"
+      ])
+    then
+      fail "${context}.stdin must be \"inherit\" or \"null\""
+    else if stdinValue == "null" then
+      { stdin = stdinValue; }
+    else
+      null;
+
   normalizeExposure =
     {
       context,
@@ -640,6 +660,7 @@ in
       cores,
       systemFiles ? [ ],
       rules ? [ ],
+      launch ? null,
     }:
     let
       object =
@@ -652,6 +673,7 @@ in
             "cores"
             "systemFiles"
             "rules"
+            "launch"
           ]
           (
             requireAttrs "mkRetroarchTemplate" {
@@ -663,6 +685,7 @@ in
                 cores
                 systemFiles
                 rules
+                launch
                 ;
             }
           );
@@ -689,6 +712,7 @@ in
       cores' = normalizeCoreChoices "mkRetroarchTemplate.cores" cores;
       systemFiles' = normalizeSystemFiles "mkRetroarchTemplate.systemFiles" systemFiles;
       rules' = normalizeRules "mkRetroarchTemplate.rules" rules;
+      launch' = if launch == null then null else normalizeLaunch "mkRetroarchTemplate.launch" launch;
       document = {
         schema = "nitropod.retroarch.template";
         version = 1;
@@ -699,6 +723,9 @@ in
         cores = cores';
         systemFiles = systemFiles';
         rules = rules';
+      }
+      // optionalAttrs (launch' != null) {
+        launch = launch';
       };
       file = writeJson "nitropod-retroarch-template-${id'}.json" document;
       path = "templates/${system'}/${id'}.json";

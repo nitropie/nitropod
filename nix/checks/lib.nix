@@ -177,6 +177,71 @@ let
     else
       throw "nitropod-lib-check: configPlacement assertions failed: absent=${builtins.toString absentOk} present=${builtins.toString presentOk} empty=${builtins.toString emptyOk} invalid=${builtins.toString invalidOk}";
 
+  nullLaunchTemplate = mkRetroarchTemplate (
+    retroarchTemplateArgs
+    // {
+      launch = {
+        stdin = "null";
+      };
+    }
+  );
+
+  inheritLaunchTemplate = mkRetroarchTemplate (
+    retroarchTemplateArgs
+    // {
+      launch = {
+        stdin = "inherit";
+      };
+    }
+  );
+
+  launchAssertion =
+    let
+      baselineJson = builtins.toJSON retroarchTemplate.document;
+      nullOk = nullLaunchTemplate.document.launch == { stdin = "null"; };
+      absentOk = !(retroarchTemplate.document ? launch);
+      nullOptOk =
+        builtins.toJSON (mkRetroarchTemplate (retroarchTemplateArgs // { launch = null; })).document
+        == baselineJson;
+      inheritOk =
+        !(inheritLaunchTemplate.document ? launch)
+        && builtins.toJSON inheritLaunchTemplate.document == baselineJson;
+      invalidCases = [
+        (retroarchTemplateArgs // { launch = { }; })
+        (
+          retroarchTemplateArgs
+          // {
+            launch = {
+              stdin = "bogus";
+            };
+          }
+        )
+        (
+          retroarchTemplateArgs
+          // {
+            launch = {
+              stdin = "null";
+              extra = true;
+            };
+          }
+        )
+        (
+          retroarchTemplateArgs
+          // {
+            launch = {
+              stdin = 1;
+            };
+          }
+        )
+        (retroarchTemplateArgs // { launch = "null"; })
+      ];
+      invalidOk = pkgs.lib.all (args: placementRejects (mkRetroarchTemplate args).document) invalidCases;
+    in
+    if nullOk && absentOk && nullOptOk && inheritOk && invalidOk then
+      true
+    else
+      throw "nitropod-lib-check: launch assertions failed: null=${builtins.toString nullOk} absent=${builtins.toString absentOk} nullOpt=${builtins.toString nullOptOk} inherit=${builtins.toString inheritOk} invalid=${builtins.toString invalidOk}";
+
   fceummOptionDef = {
     key = "game_genie";
     type = {
@@ -530,17 +595,20 @@ let
 in
 builtins.deepSeq evalFailureAssertion (
   builtins.deepSeq placementAssertion (
-    pkgs.runCommand "nitropod-lib-check"
-      {
-        nativeBuildInputs = [ pkgs.python3 ];
-      }
-      ''
-        set -euo pipefail
-        export HOME="$TMPDIR/home"
-        export XDG_RUNTIME_DIR="$TMPDIR/runtime"
-        mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
-        chmod 700 "$XDG_RUNTIME_DIR"
-        python3 ${./lib.py} ${nitropod}/bin/nitropod ${root} "$out"
-      ''
+    builtins.deepSeq launchAssertion (
+      pkgs.runCommand "nitropod-lib-check"
+        {
+          nativeBuildInputs = [ pkgs.python3 ];
+        }
+        ''
+          set -euo pipefail
+          export HOME="$TMPDIR/home"
+          export XDG_RUNTIME_DIR="$TMPDIR/runtime"
+          mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          python3 ${./lib.py} ${nitropod}/bin/nitropod ${root} "$out" \
+            ${nullLaunchTemplate.file} ${inheritLaunchTemplate.file}
+        ''
+    )
   )
 )

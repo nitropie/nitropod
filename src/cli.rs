@@ -389,6 +389,7 @@ fn execute<W: Write, E: Write>(
                 &plan.prefix_args,
                 &plan.args,
                 plan.rom.as_deref(),
+                plan.stdin,
             )))
         }
         other => Err(usage(format!("unknown subcommand \"{}\"", other))),

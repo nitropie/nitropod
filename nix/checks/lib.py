@@ -348,9 +348,10 @@ EXPECTED_REQUIRES_RESULT = {
 
 
 def main():
-    if len(sys.argv) != 4:
-        fail("usage: lib.py <nitropod> <root> <out>")
+    if len(sys.argv) != 6:
+        fail("usage: lib.py <nitropod> <root> <out> <null-template> <inherit-template>")
     cli, root, out_path = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
+    null_template_path, inherit_template_path = Path(sys.argv[4]), Path(sys.argv[5])
     require(Path(cli).is_file(), f"nitropod binary missing: {cli}")
     require(root.is_dir(), f"root directory missing: {root}")
 
@@ -563,6 +564,96 @@ def main():
         )
         require_equal(restored, EXPECTED_PRESETS_DOCUMENT, "wrapWith coverage restore document")
 
+        launch_root = workspace / "launch-root"
+        writable_copy(root, launch_root)
+        launch_template_path = launch_root / "templates" / "test" / "test-retroarch.json"
+        null_document = load_json(null_template_path, "Nix null launch template")
+        inherit_document = load_json(inherit_template_path, "Nix inherit launch template")
+        require_equal(
+            null_document.get("launch"),
+            {"stdin": "null"},
+            "Nix null launch template document",
+        )
+        require("launch" not in inherit_document, "Nix inherit template must omit launch")
+        replace_bytes(launch_template_path, null_template_path.read_bytes())
+        distribution_path = next(
+            (launch_root / "catalog" / "retroarch" / "distributions").glob("*.json")
+        )
+        distribution_document = load_json(
+            distribution_path, "launch distribution document"
+        )
+        launch_stub = workspace / "launch-stub.py"
+        launch_stub.write_text(
+            f"#!{sys.executable}\n"
+            "import os\n"
+            "import stat\n"
+            "import sys\n"
+            "fd0 = os.fstat(0)\n"
+            "null = os.stat('/dev/null')\n"
+            "if not (stat.S_ISCHR(fd0.st_mode) and fd0.st_rdev == null.st_rdev):\n"
+            "    sys.exit(11)\n"
+            "if os.read(0, 1):\n"
+            "    sys.exit(12)\n"
+            "sys.exit(0)\n",
+            encoding="utf-8",
+        )
+        launch_stub.chmod(0o755)
+        distribution_document["exec"] = str(launch_stub)
+        write_json(distribution_path, distribution_document)
+        launch_content = workspace / "launch-content.bin"
+        launch_content.write_bytes(b"launch-content\n")
+        launch_preset = launch_root / "presets" / "test" / "6d731124-784e-5dff-bc0f-9b0325dfcd38.json"
+        launch_result = subprocess.run(
+            [
+                cli,
+                "--root",
+                str(launch_root),
+                "run",
+                "--system",
+                "test",
+                "--config",
+                str(launch_preset),
+                "--",
+                str(launch_content),
+            ],
+            input="launch-stdin-payload\n",
+            capture_output=True,
+            text=True,
+            cwd=str(workspace),
+            env=env,
+            timeout=30,
+        )
+        require(
+            launch_result.returncode == 0,
+            "Nix null launch round trip exited "
+            f"{launch_result.returncode}: {launch_result.stderr!r}",
+        )
+        require(
+            launch_result.stderr == "",
+            f"Nix null launch round trip stderr: {launch_result.stderr!r}",
+        )
+        replace_bytes(launch_template_path, inherit_template_path.read_bytes())
+        inherit_options, _ = success(
+            cli,
+            launch_root,
+            ["options", "--system", "test"],
+            env,
+            workspace,
+            "Nix inherit template options",
+        )
+        require_equal(
+            inherit_options,
+            {
+                "schema": "nitropod.options",
+                "version": 1,
+                "system": "test",
+                "template": "test-retroarch",
+                "templates": EXPECTED_TEMPLATES,
+                "rows": EXPECTED_RETROARCH_ROWS,
+            },
+            "Nix inherit template options document",
+        )
+
         summary = {
             "schema": "nitropod-lib-check",
             "passed": True,
@@ -572,6 +663,7 @@ def main():
             "validatedPresets": validated,
             "ruleBites": ["implies", "requires"],
             "loaderBites": ["unknown_core", "wrapWith_coverage"],
+            "launchRoundTrip": ["null", "inherit"],
             "aliases": {
                 "retroarch": EXPECTED_ALIASES_RETROARCH,
                 "generic": EXPECTED_ALIASES_GENERIC,

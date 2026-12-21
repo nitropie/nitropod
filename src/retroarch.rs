@@ -281,6 +281,7 @@ fn compose_retroarch(
         prefix_args: Vec::new(),
         files,
         links,
+        stdin: template.launch_stdin,
     })
 }
 

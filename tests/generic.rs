@@ -7,7 +7,7 @@ mod support_json;
 
 use nitropod::json::{parse, Json};
 use nitropod::schema;
-use nitropod::{evaluate, handler_for, LaunchPlan, Preset, Root};
+use nitropod::{evaluate, handler_for, LaunchPlan, Preset, Root, StdinPolicy};
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -292,6 +292,7 @@ fn compose_generic_plan_plain_and_gamemode_wrapper() {
     assert!(plain.prefix_args.is_empty());
     assert!(plain.files.is_empty());
     assert!(plain.links.is_empty());
+    assert_eq!(plain.stdin, StdinPolicy::Inherit);
     assert!(!launch_dir.exists());
 
     let wrapper_preset = preset_with_gamemode(true);
@@ -308,6 +309,7 @@ fn compose_generic_plan_plain_and_gamemode_wrapper() {
     assert_eq!(wrapped.rom, Some(content.clone()));
     assert!(wrapped.files.is_empty());
     assert!(wrapped.links.is_empty());
+    assert_eq!(wrapped.stdin, StdinPolicy::Inherit);
     assert!(!launch_dir.exists());
 
     let off_preset = preset_with_gamemode(false);

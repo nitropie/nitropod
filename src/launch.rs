@@ -1,5 +1,6 @@
 //! Shared per-launch runtime for emulator handlers.
 
+use crate::document::StdinPolicy;
 use std::ffi::OsString;
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
@@ -53,6 +54,9 @@ pub enum LaunchError {
         program: String,
         message: String,
     },
+    StdinSetup {
+        message: String,
+    },
 }
 
 impl LaunchError {
@@ -67,7 +71,8 @@ impl LaunchError {
             | LaunchError::DirectoryExists { .. }
             | LaunchError::PathEscapes { .. }
             | LaunchError::InvalidPath { .. }
-            | LaunchError::Io { .. } => "io_error",
+            | LaunchError::Io { .. }
+            | LaunchError::StdinSetup { .. } => "io_error",
         }
     }
 }
@@ -140,6 +145,9 @@ impl fmt::Display for LaunchError {
             }
             LaunchError::ExecFailed { program, message } => {
                 write!(formatter, "cannot execute \"{}\": {}", program, message)
+            }
+            LaunchError::StdinSetup { message } => {
+                write!(formatter, "cannot set up stdin: {}", message)
             }
         }
     }
@@ -358,7 +366,7 @@ impl LaunchRuntime {
     }
 
     pub fn exec(self, program: &str, template_args: &[String], rom: Option<&Path>) -> LaunchError {
-        self.exec_with_prefix(program, &[], template_args, rom)
+        self.exec_with_prefix(program, &[], template_args, rom, StdinPolicy::Inherit)
     }
 
     pub fn exec_with_prefix(
@@ -367,9 +375,13 @@ impl LaunchRuntime {
         prefix_args: &[String],
         template_args: &[String],
         rom: Option<&Path>,
+        stdin: StdinPolicy,
     ) -> LaunchError {
         let mut argv: Vec<OsString> = prefix_args.iter().map(OsString::from).collect();
         argv.extend(build_argv(template_args, rom));
+        if let Err(error) = prepare_stdin(stdin) {
+            return error;
+        }
         exec_command(program, &argv)
     }
 
@@ -884,16 +896,64 @@ fn sweep_stale_launches(_parent: &Path, _prefix: &str) {}
 mod unix_exec {
     use super::LaunchError;
     use std::ffi::{CString, OsStr, OsString};
+    use std::fs::File;
     use std::io;
     use std::os::raw::{c_char, c_int};
     use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::io::AsRawFd;
     use std::path::{Path, PathBuf};
 
     /// POSIX ENOEXEC: the kernel could not recognize the executable format.
     const EXEC_FORMAT_ERRNO: i32 = 8;
+    const F_GETFD: c_int = 1;
+    const F_SETFD: c_int = 2;
+    const FD_CLOEXEC: c_int = 1;
 
     unsafe extern "C" {
         fn execv(path: *const c_char, argv: *const *const c_char) -> c_int;
+        fn fcntl(fd: c_int, cmd: c_int, ...) -> c_int;
+        fn dup2(oldfd: c_int, newfd: c_int) -> c_int;
+    }
+
+    pub(super) fn setup_null_stdin() -> Result<(), LaunchError> {
+        setup_null_stdin_with(|| File::open("/dev/null"))
+    }
+
+    fn setup_null_stdin_with<F>(open: F) -> Result<(), LaunchError>
+    where
+        F: FnOnce() -> io::Result<File>,
+    {
+        let file = open().map_err(|error| LaunchError::StdinSetup {
+            message: format!("cannot open \"/dev/null\": {}", error),
+        })?;
+        let fd = file.as_raw_fd();
+        if fd == 0 {
+            std::mem::forget(file);
+            let flags = unsafe { fcntl(0, F_GETFD) };
+            if flags < 0 {
+                let error = io::Error::last_os_error();
+                return Err(LaunchError::StdinSetup {
+                    message: format!("cannot read stdin file descriptor flags: {}", error),
+                });
+            }
+            let result = unsafe { fcntl(0, F_SETFD, flags & !FD_CLOEXEC) };
+            if result < 0 {
+                let error = io::Error::last_os_error();
+                return Err(LaunchError::StdinSetup {
+                    message: format!("cannot clear stdin close-on-exec: {}", error),
+                });
+            }
+            return Ok(());
+        }
+        let result = unsafe { dup2(fd, 0) };
+        if result < 0 {
+            let error = io::Error::last_os_error();
+            return Err(LaunchError::StdinSetup {
+                message: format!("cannot redirect stdin to \"/dev/null\": {}", error),
+            });
+        }
+        drop(file);
+        Ok(())
     }
 
     pub(super) fn exec_command(program: &str, args: &[OsString]) -> LaunchError {
@@ -1004,6 +1064,57 @@ mod unix_exec {
             },
         }
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn setup_open_failure_is_classified() {
+            let error = setup_null_stdin_with(|| {
+                Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "injected open failure",
+                ))
+            })
+            .expect_err("injected open failure must be reported");
+            assert_eq!(
+                error,
+                LaunchError::StdinSetup {
+                    message: "cannot open \"/dev/null\": injected open failure".to_string(),
+                }
+            );
+            assert_eq!(error.code(), "io_error");
+            assert_eq!(
+                error.to_string(),
+                "cannot set up stdin: cannot open \"/dev/null\": injected open failure"
+            );
+        }
+    }
+}
+
+#[cfg(unix)]
+fn prepare_stdin(policy: StdinPolicy) -> Result<(), LaunchError> {
+    match policy {
+        StdinPolicy::Inherit => Ok(()),
+        StdinPolicy::Null => unix_exec::setup_null_stdin(),
+    }
+}
+
+#[cfg(not(unix))]
+fn prepare_stdin(policy: StdinPolicy) -> Result<(), LaunchError> {
+    let _ = policy;
+    Ok(())
+}
+
+#[cfg(unix)]
+pub fn setup_null_stdin() -> Result<(), LaunchError> {
+    unix_exec::setup_null_stdin()
+}
+
+#[cfg(not(unix))]
+pub fn setup_null_stdin() -> Result<(), LaunchError> {
+    Ok(())
 }
 
 #[cfg(unix)]

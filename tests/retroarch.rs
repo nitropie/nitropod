@@ -13,7 +13,7 @@ mod support_json;
 use nitropod::json::{parse, Json};
 use nitropod::launch::OWNER_RECORD_FILE;
 use nitropod::schema;
-use nitropod::{evaluate, handler_for, HandlerError, LaunchPlan, Root};
+use nitropod::{evaluate, handler_for, HandlerError, LaunchPlan, Root, StdinPolicy};
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -71,6 +71,45 @@ fn configure_distribution(scratch: &TempRoot) -> (PathBuf, PathBuf) {
         },
     );
     (stub, base_config)
+}
+
+#[test]
+fn compose_retroarch_plan_carries_template_launch_stdin_policy() {
+    let scratch = TempRoot::from_fixture("retroarch-launch-stdin-policy");
+    configure_distribution(&scratch);
+    let (_, content) = make_content(&scratch, "game.nes");
+    let launch_dir = scratch.path().join("planned-launch");
+    let preset_id = "0f1e2d3c-4b5a-5c6d-8e7f-000000000001";
+
+    let root = Root::load(scratch.path()).expect("load root");
+    let preset = root.presets.get(preset_id).expect("nes preset");
+    let evaluation = evaluate(&root, "nes", preset).expect("evaluate default template");
+    let template = root.template("nes-retroarch").expect("nes template");
+    let inherit = handler_for(template)
+        .compose(&root, template, &evaluation.config, &content, &launch_dir)
+        .expect("compose inherit plan");
+    assert_eq!(inherit.stdin, StdinPolicy::Inherit);
+
+    scratch.mutate("templates/nes/retroarch.json", |document| {
+        document.insert(
+            "launch",
+            parse(r#"{"stdin":"null"}"#).expect("launch policy"),
+        );
+    });
+    let null_root = Root::load(scratch.path()).expect("load null-policy root");
+    let preset = null_root.presets.get(preset_id).expect("nes preset");
+    let evaluation = evaluate(&null_root, "nes", preset).expect("evaluate null template");
+    let template = null_root.template("nes-retroarch").expect("nes template");
+    let null_plan = handler_for(template)
+        .compose(
+            &null_root,
+            template,
+            &evaluation.config,
+            &content,
+            &launch_dir,
+        )
+        .expect("compose null plan");
+    assert_eq!(null_plan.stdin, StdinPolicy::Null);
 }
 
 fn add_core_alias(scratch: &TempRoot, name: &str, release: &str) {

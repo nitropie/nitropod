@@ -1,5 +1,6 @@
 //! Handler seam for composing a launch plan from a validated effective configuration.
 
+use crate::document::StdinPolicy;
 use crate::evaluation::EffectiveConfig;
 use crate::root::{Root, TemplateRef};
 
@@ -27,6 +28,7 @@ pub struct LaunchPlan {
     pub prefix_args: Vec<String>,
     pub files: Vec<LaunchFile>,
     pub links: Vec<LaunchLink>,
+    pub stdin: StdinPolicy,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
