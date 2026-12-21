@@ -270,6 +270,34 @@ let
       ) names
     );
 
+  validConfigKey =
+    key:
+    key != ""
+    && !(hasInfix "\n" key)
+    && !(hasInfix "\r" key)
+    && !(hasInfix "=" key)
+    && builtins.match "[[:space:]]*" key == null;
+
+  normalizeConfigPlacement =
+    context: value:
+    let
+      object = ensureKeys context [ "postIncludeKeys" ] (requireAttrs context value);
+      rawKeys = requireList "${context}.postIncludeKeys" (
+        object.postIncludeKeys or (fail "${context} is missing postIncludeKeys")
+      );
+      keys = map (
+        key:
+        let
+          key' = requireNonEmptyString "${context}.postIncludeKeys entry" key;
+        in
+        if validConfigKey key' then key' else fail "config key \"${key'}\" is invalid"
+      ) rawKeys;
+    in
+    if length keys != length (unique keys) then
+      fail "${context}.postIncludeKeys has duplicate entries"
+    else
+      { postIncludeKeys = keys; };
+
   normalizeExposure =
     {
       context,
@@ -437,6 +465,7 @@ let
       baseConfig,
       optionDefs,
       aliases,
+      configPlacement,
       context,
     }:
     let
@@ -447,6 +476,11 @@ let
       baseConfig' = requirePathString "${context}.baseConfig" baseConfig;
       config' = normalizeOptionDefs "${context}.optionDefs" optionDefs;
       aliases' = normalizeAliases "${context}.aliases" aliases;
+      configPlacement' =
+        if configPlacement == null then
+          null
+        else
+          normalizeConfigPlacement "${context}.configPlacement" configPlacement;
       document = {
         schema = "nitropod.retroarch.distribution";
         version = 1;
@@ -456,6 +490,9 @@ let
         exec = exec';
         baseConfig = baseConfig';
         config = config';
+      }
+      // optionalAttrs (configPlacement' != null) {
+        configPlacement = configPlacement';
       };
       aliasesTable = builtins.listToAttrs (
         map (alias: {
@@ -552,6 +589,7 @@ in
       baseConfig,
       optionDefs ? [ ],
       aliases ? [ "latest" ],
+      configPlacement ? null,
     }:
     mkDistribution {
       inherit
@@ -562,6 +600,7 @@ in
         baseConfig
         optionDefs
         aliases
+        configPlacement
         ;
       context = "mkRetroarchDistribution";
     };

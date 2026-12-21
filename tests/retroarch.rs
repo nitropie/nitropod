@@ -1660,3 +1660,176 @@ fn run_passes_stub_exit_status_through() {
     assert_eq!(arguments[0], "-L");
     assert!(launch_dir_from_arguments(&arguments).exists());
 }
+
+fn configure_placement(scratch: &TempRoot, base_content: &str, post_include_keys: Option<&[&str]>) {
+    let base_dir = scratch.path().join("base");
+    fs::create_dir_all(&base_dir).expect("create base dir");
+    let base_path = base_dir.join("retroarch.cfg");
+    fs::write(&base_path, base_content).expect("write base config");
+    scratch.mutate(
+        "catalog/retroarch/distributions/retroarch-1.21.0.json",
+        |document| {
+            document.insert(
+                "baseConfig",
+                Json::String(base_path.to_string_lossy().into_owned()),
+            );
+            if let Some(keys) = post_include_keys {
+                let mut placement = Json::object();
+                placement.insert(
+                    "postIncludeKeys",
+                    Json::Array(
+                        keys.iter()
+                            .map(|key| Json::String((*key).to_string()))
+                            .collect(),
+                    ),
+                );
+                document.insert("configPlacement", placement);
+            }
+        },
+    );
+}
+
+#[test]
+fn compose_placement_orders_actions_and_preserves_core_options() {
+    let scratch = TempRoot::from_fixture("retroarch-placement-actions");
+    configure_distribution(&scratch);
+    setup_action_root(&scratch);
+    configure_placement(
+        &scratch,
+        concat!(
+            "# base retroarch configuration\n",
+            "video_threaded = \"false\"\n",
+            "video_vsync = \"true\"\n",
+            "core_options_path = \"/stale/core_options.cfg\"\n",
+            "#include \"relative.cfg\"\n",
+            "audio_latency = \"48\"\n",
+            "#include \"~/missing.cfg\"\n",
+        ),
+        Some(&["savefile_directory", "savestate_directory"]),
+    );
+    let (media, content) = make_content(&scratch, "game.rom");
+    let root = Root::load(scratch.path()).expect("load action root");
+    let launch_dir = scratch.path().join("planned-launch");
+    let plan = compose_action_plan(&root, &content, &launch_dir).expect("compose action plan");
+    let expected_retroarch = format!(
+        concat!(
+            "# base retroarch configuration\n",
+            "video_threaded = \"true\"\n",
+            "video_vsync = \"false\"\n",
+            "core_options_path = \"{}/core_options.cfg\"\n",
+            "#include \"relative.cfg\"\n",
+            "audio_latency = \"48\"\n",
+            "#include \"~/missing.cfg\"\n",
+            "savefile_directory = \"~/saves/test\"\n",
+        ),
+        launch_dir.to_string_lossy()
+    );
+    assert_eq!(
+        String::from_utf8(plan.files[0].content.clone()).expect("utf8"),
+        expected_retroarch
+    );
+    assert_eq!(
+        String::from_utf8(plan.files[1].content.clone()).expect("utf8"),
+        "fixed_core = \"fixedval\"\nunrelated = \"changed\"\n"
+    );
+    assert!(!launch_dir.exists());
+    assert!(!scratch.path().join("relative.cfg").exists());
+    assert!(!media.join("relative.cfg").exists());
+}
+
+#[test]
+fn compose_placement_keeps_pre_keys_before_include_for_nes() {
+    let scratch = TempRoot::from_fixture("retroarch-placement-nes");
+    configure_distribution(&scratch);
+    configure_placement(
+        &scratch,
+        concat!(
+            "# base retroarch configuration\n",
+            "video_threaded = \"false\"\n",
+            "video_vsync = \"true\"\n",
+            "core_options_path = \"/stale/core_options.cfg\"\n",
+            "#include \"~/config/retroarch/retroarch.cfg\"\n",
+        ),
+        Some(&["savefile_directory", "savestate_directory"]),
+    );
+    let (_media, content) = make_content(&scratch, "test.nes");
+    let config = scratch
+        .path()
+        .join("presets/nes/0f1e2d3c-4b5a-5c6d-8e7f-000000000002.json");
+    let record = scratch.path().join("recorded-placement-nes");
+    let output = run_binary(
+        &scratch,
+        scratch.path(),
+        "nes",
+        &config,
+        &content,
+        &record,
+        "0",
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let arguments = recorded_arguments(&record);
+    let launch_dir = launch_dir_from_arguments(&arguments);
+    let actual = fs::read_to_string(launch_dir.join("retroarch.cfg")).expect("retroarch config");
+    let expected = format!(
+        concat!(
+            "# base retroarch configuration\n",
+            "video_threaded = \"false\"\n",
+            "video_vsync = \"true\"\n",
+            "core_options_path = \"{}/core_options.cfg\"\n",
+            "audio_latency = \"32\"\n",
+            "run_ahead_enabled = \"true\"\n",
+            "run_ahead_frames = \"1\"\n",
+            "system_directory = \"{}/system\"\n",
+            "#include \"~/config/retroarch/retroarch.cfg\"\n",
+            "savefile_directory = \"~/saves/nes\"\n",
+            "savestate_directory = \"~/saves/nes\"\n",
+        ),
+        launch_dir.to_string_lossy(),
+        launch_dir.to_string_lossy()
+    );
+    assert_eq!(actual, expected);
+    assert_eq!(
+        fs::read_to_string(launch_dir.join("core_options.cfg")).expect("core options"),
+        "fceumm_game_genie = \"enabled\"\n"
+    );
+}
+
+#[test]
+fn compose_absent_placement_appends_after_include() {
+    let scratch = TempRoot::from_fixture("retroarch-placement-absent");
+    configure_distribution(&scratch);
+    setup_action_root(&scratch);
+    configure_placement(
+        &scratch,
+        concat!(
+            "# base retroarch configuration\n",
+            "video_threaded = \"false\"\n",
+            "video_vsync = \"true\"\n",
+            "core_options_path = \"/stale/core_options.cfg\"\n",
+            "#include \"~/missing.cfg\"\n",
+        ),
+        None,
+    );
+    let (_media, content) = make_content(&scratch, "game.rom");
+    let root = Root::load(scratch.path()).expect("load action root");
+    let launch_dir = scratch.path().join("planned-launch");
+    let plan = compose_action_plan(&root, &content, &launch_dir).expect("compose action plan");
+    let actual = String::from_utf8(plan.files[0].content.clone()).expect("utf8");
+    let expected = format!(
+        concat!(
+            "# base retroarch configuration\n",
+            "video_threaded = \"true\"\n",
+            "video_vsync = \"false\"\n",
+            "core_options_path = \"{}/core_options.cfg\"\n",
+            "#include \"~/missing.cfg\"\n",
+            "savefile_directory = \"~/saves/test\"\n",
+        ),
+        launch_dir.to_string_lossy()
+    );
+    assert_eq!(actual, expected);
+}

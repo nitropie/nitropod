@@ -35,6 +35,31 @@ nitropod --root <root> run --system <system> --config <preset.json> -- <rom>
 
 The JSON schemas shipped with the crate are under `schemas/`.
 
+## RetroArch config placement
+
+A `nitropod.retroarch.distribution` document may set an optional
+`configPlacement` object with a required `postIncludeKeys` array:
+
+```json
+"configPlacement": {
+  "postIncludeKeys": ["savefile_directory", "savestate_directory"]
+}
+```
+
+When `configPlacement` is absent, RetroArch configuration composition is
+unchanged from earlier nitropod releases. When it is present, including with
+an empty `postIncludeKeys` array, launcher fixed and exposed settings,
+`setKey` actions targeting `retroarch`, `system_directory`, and
+`core_options_path` are written before the first active `#include`, while keys
+listed in `postIncludeKeys` are written after the last active `#include`.
+Include directives are preserved verbatim and are never opened or flattened.
+The schema engine has no `uniqueItems` check, so duplicate, empty, or invalid
+`postIncludeKeys` entries are rejected by the Rust parser and the Nix
+constructor. A newer nitropod accepts old documents without the field and
+composes them byte-for-byte as before; an older strict nitropod rejects
+documents carrying `configPlacement` because distribution documents reject
+additional properties, so the root and configurator must move together.
+
 ## Development
 
 Development uses [devenv](https://devenv.sh). On macOS and Linux:

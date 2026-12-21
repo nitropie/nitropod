@@ -33,6 +33,17 @@
     },
     "exec": { "type": "string", "minLength": 1 },
     "baseConfig": { "type": "string", "minLength": 1 },
+    "configPlacement": {
+      "type": "object",
+      "required": ["postIncludeKeys"],
+      "additionalProperties": false,
+      "properties": {
+        "postIncludeKeys": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
     "config": {
       "type": "array",
       "items": {

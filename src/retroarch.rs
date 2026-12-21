@@ -9,6 +9,10 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
+mod config_layout;
+
+use config_layout::set_config_key;
+
 pub struct RetroarchHandler;
 
 impl Handler for RetroarchHandler {
@@ -74,6 +78,10 @@ fn compose_retroarch(
             distribution.base_config, error
         ))
     })?;
+    let post_include_keys = distribution
+        .config_placement
+        .as_ref()
+        .map(|placement| placement.post_include_keys.as_slice());
     let mut core_options_config = String::new();
     let config_definitions: BTreeMap<&str, &OptionDef> = distribution
         .config
@@ -95,7 +103,7 @@ fn compose_retroarch(
         if apply_backed(&config_definitions, key) {
             continue;
         }
-        set_config_key(&mut retroarch_config, key, value)?;
+        set_config_key(&mut retroarch_config, key, value, post_include_keys)?;
     }
     for key in &template.config.exposed {
         if apply_backed(&config_definitions, key) {
@@ -103,7 +111,7 @@ fn compose_retroarch(
         }
         let path = format!("config.{}", key);
         if let Some(value) = option_value(effective, &path)? {
-            set_config_key(&mut retroarch_config, key, &value)?;
+            set_config_key(&mut retroarch_config, key, &value, post_include_keys)?;
         }
     }
 
@@ -112,7 +120,7 @@ fn compose_retroarch(
             if apply_backed(&core_definitions, key) {
                 continue;
             }
-            set_config_key(&mut core_options_config, key, value)?;
+            set_config_key(&mut core_options_config, key, value, None)?;
         }
         for key in &exposure.exposed {
             if apply_backed(&core_definitions, key) {
@@ -120,7 +128,7 @@ fn compose_retroarch(
             }
             let path = format!("coreOptions.{}.{}", core.name, key);
             if let Some(value) = option_value(effective, &path)? {
-                set_config_key(&mut core_options_config, key, &value)?;
+                set_config_key(&mut core_options_config, key, &value, None)?;
             }
         }
     }
@@ -157,6 +165,7 @@ fn compose_retroarch(
                 &mut core_options_config,
                 &mut action_files,
                 &mut action_links,
+                post_include_keys,
             )?;
         }
     }
@@ -212,12 +221,14 @@ fn compose_retroarch(
             &mut retroarch_config,
             "system_directory",
             &system_directory.to_string_lossy(),
+            post_include_keys,
         )?;
     }
     set_config_key(
         &mut retroarch_config,
         "core_options_path",
         &core_options_path.to_string_lossy(),
+        post_include_keys,
     )?;
 
     let mut files = vec![
@@ -295,6 +306,7 @@ fn apply_action(
     core_options_config: &mut String,
     action_files: &mut Vec<LaunchFile>,
     action_links: &mut Vec<LaunchLink>,
+    post_include_keys: Option<&[String]>,
 ) -> Result<(), HandlerError> {
     match action {
         Action::ContentSuffix { suffix } => {
@@ -332,8 +344,10 @@ fn apply_action(
             });
         }
         Action::SetKey { target, key, value } => match target {
-            SetKeyTarget::Retroarch => set_config_key(retroarch_config, key, value)?,
-            SetKeyTarget::Core => set_config_key(core_options_config, key, value)?,
+            SetKeyTarget::Retroarch => {
+                set_config_key(retroarch_config, key, value, post_include_keys)?
+            }
+            SetKeyTarget::Core => set_config_key(core_options_config, key, value, None)?,
         },
         Action::WrapWith { tool } => {
             return Err(HandlerError::config(format!(
@@ -400,60 +414,4 @@ fn confined_path(base: &Path, name: &str, action: &str) -> Result<PathBuf, Handl
         )));
     }
     Ok(path)
-}
-
-fn validate_config_key(key: &str) -> Result<(), HandlerError> {
-    if key.is_empty() || key.contains(['\0', '\n', '\r', '=']) || key.trim().is_empty() {
-        return Err(HandlerError::config(format!(
-            "config key \"{}\" is invalid",
-            key
-        )));
-    }
-    Ok(())
-}
-
-fn validate_config_value(value: &str) -> Result<(), HandlerError> {
-    if value.contains(['\0', '\n', '\r']) {
-        return Err(HandlerError::config(
-            "config value contains an invalid control character",
-        ));
-    }
-    Ok(())
-}
-
-fn set_config_key(content: &mut String, key: &str, value: &str) -> Result<(), HandlerError> {
-    validate_config_key(key)?;
-    validate_config_value(value)?;
-    let replacement = format!("{key} = \"{value}\"");
-    let mut lines: Vec<String> = if content.is_empty() {
-        Vec::new()
-    } else if content.ends_with('\n') {
-        content[..content.len() - 1]
-            .split('\n')
-            .map(str::to_string)
-            .collect()
-    } else {
-        content.split('\n').map(str::to_string).collect()
-    };
-    let mut replaced = false;
-    for line in &mut lines {
-        let trimmed = line.trim();
-        if trimmed.starts_with('#') || trimmed.starts_with(';') {
-            continue;
-        }
-        if let Some((left, _right)) = line.split_once('=') {
-            if left.trim() == key {
-                *line = replacement.clone();
-                replaced = true;
-                break;
-            }
-        }
-    }
-    if !replaced {
-        lines.push(replacement);
-    }
-    let mut updated = lines.join("\n");
-    updated.push('\n');
-    *content = updated;
-    Ok(())
 }

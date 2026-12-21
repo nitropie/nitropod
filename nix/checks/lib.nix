@@ -31,7 +31,7 @@ let
   toolExec = pkgs.writeText "nitropod-lib-check-gamemoderun" "#!/bin/sh\nexit 98\n";
   executableExec = pkgs.writeText "nitropod-lib-check-mupen64plus" "#!/bin/sh\nexit 99\n";
 
-  distribution = mkRetroarchDistribution {
+  distributionArgs = {
     name = "retroarch";
     release = "1.21.0";
     metadata = {
@@ -74,6 +74,108 @@ let
       }
     ];
   };
+
+  distribution = mkRetroarchDistribution distributionArgs;
+
+  placementRejects = expression: !(builtins.tryEval (builtins.deepSeq expression true)).success;
+
+  placementDocument =
+    (mkRetroarchDistribution (
+      distributionArgs
+      // {
+        configPlacement = {
+          postIncludeKeys = [
+            "savefile_directory"
+            "savestate_directory"
+          ];
+        };
+      }
+    )).document;
+
+  emptyPlacementDocument =
+    (mkRetroarchDistribution (
+      distributionArgs
+      // {
+        configPlacement = {
+          postIncludeKeys = [ ];
+        };
+      }
+    )).document;
+
+  placementAssertion =
+    let
+      absentOk = !(distribution.document ? configPlacement);
+      presentOk =
+        placementDocument.configPlacement.postIncludeKeys == [
+          "savefile_directory"
+          "savestate_directory"
+        ];
+      emptyOk =
+        emptyPlacementDocument ? configPlacement
+        && emptyPlacementDocument.configPlacement.postIncludeKeys == [ ];
+      invalidCases = [
+        (distributionArgs // { configPlacement = { }; })
+        (
+          distributionArgs
+          // {
+            configPlacement = {
+              postIncludeKeys = [ "" ];
+            };
+          }
+        )
+        (
+          distributionArgs
+          // {
+            configPlacement = {
+              postIncludeKeys = [ "   " ];
+            };
+          }
+        )
+        (
+          distributionArgs
+          // {
+            configPlacement = {
+              postIncludeKeys = [ "bad=key" ];
+            };
+          }
+        )
+        (
+          distributionArgs
+          // {
+            configPlacement = {
+              postIncludeKeys = [
+                "savefile_directory"
+                "savefile_directory"
+              ];
+            };
+          }
+        )
+        (
+          distributionArgs
+          // {
+            configPlacement = {
+              postIncludeKeys = [ "savefile_directory" ];
+              unknown = true;
+            };
+          }
+        )
+        (
+          distributionArgs
+          // {
+            configPlacement = {
+              postIncludeKeys = [ 1 ];
+            };
+          }
+        )
+      ];
+      invalidOk = pkgs.lib.all (
+        args: placementRejects (mkRetroarchDistribution args).document
+      ) invalidCases;
+    in
+    if absentOk && presentOk && emptyOk && invalidOk then
+      true
+    else
+      throw "nitropod-lib-check: configPlacement assertions failed: absent=${builtins.toString absentOk} present=${builtins.toString presentOk} empty=${builtins.toString emptyOk} invalid=${builtins.toString invalidOk}";
 
   fceummOptionDef = {
     key = "game_genie";
@@ -427,16 +529,18 @@ let
       true;
 in
 builtins.deepSeq evalFailureAssertion (
-  pkgs.runCommand "nitropod-lib-check"
-    {
-      nativeBuildInputs = [ pkgs.python3 ];
-    }
-    ''
-      set -euo pipefail
-      export HOME="$TMPDIR/home"
-      export XDG_RUNTIME_DIR="$TMPDIR/runtime"
-      mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
-      chmod 700 "$XDG_RUNTIME_DIR"
-      python3 ${./lib.py} ${nitropod}/bin/nitropod ${root} "$out"
-    ''
+  builtins.deepSeq placementAssertion (
+    pkgs.runCommand "nitropod-lib-check"
+      {
+        nativeBuildInputs = [ pkgs.python3 ];
+      }
+      ''
+        set -euo pipefail
+        export HOME="$TMPDIR/home"
+        export XDG_RUNTIME_DIR="$TMPDIR/runtime"
+        mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
+        chmod 700 "$XDG_RUNTIME_DIR"
+        python3 ${./lib.py} ${nitropod}/bin/nitropod ${root} "$out"
+      ''
+  )
 )

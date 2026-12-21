@@ -349,6 +349,14 @@ fn optional_string_field(
     }
 }
 
+pub(crate) fn validate_config_key_text(key: &str) -> Result<(), String> {
+    if key.is_empty() || key.contains(['\0', '\n', '\r', '=']) || key.trim().is_empty() {
+        Err(format!("config key \"{}\" is invalid", key))
+    } else {
+        Ok(())
+    }
+}
+
 fn string_array(
     value: &Json,
     what: &str,
@@ -751,6 +759,48 @@ pub struct DistributionMetadata {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConfigPlacement {
+    pub post_include_keys: Vec<String>,
+}
+
+fn parse_config_placement(
+    value: &Json,
+    schema_id: &str,
+    location: &str,
+) -> Result<ConfigPlacement, DocumentError> {
+    let object = object_value(value, "configPlacement", schema_id, location)?;
+    let keys_value = object.get("postIncludeKeys").ok_or_else(|| {
+        invalid(
+            location,
+            schema_id,
+            "missing field \"configPlacement.postIncludeKeys\"",
+        )
+    })?;
+    let mut keys = Vec::new();
+    let mut seen = BTreeSet::new();
+    for item in array_value(
+        keys_value,
+        "configPlacement.postIncludeKeys",
+        schema_id,
+        location,
+    )? {
+        let key = string_value(item, "postIncludeKeys entry", schema_id, location)?;
+        validate_config_key_text(key).map_err(|message| invalid(location, schema_id, message))?;
+        if !seen.insert(key.to_string()) {
+            return Err(DocumentError::DuplicateId {
+                location: location.to_string(),
+                kind: IdKind::Config,
+                id: key.to_string(),
+            });
+        }
+        keys.push(key.to_string());
+    }
+    Ok(ConfigPlacement {
+        post_include_keys: keys,
+    })
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RetroarchDistribution {
     pub name: String,
     pub release: String,
@@ -758,6 +808,7 @@ pub struct RetroarchDistribution {
     pub exec: String,
     pub base_config: String,
     pub config: Vec<OptionDef>,
+    pub config_placement: Option<ConfigPlacement>,
 }
 
 impl RetroarchDistribution {
@@ -801,6 +852,10 @@ impl RetroarchDistribution {
             .ok_or_else(|| invalid(location, schema_id, "missing field \"config\""))?;
         let config =
             parse_option_defs(config_value, "config", schema_id, location, IdKind::Config)?;
+        let config_placement = match object.get("configPlacement") {
+            None => None,
+            Some(value) => Some(parse_config_placement(value, schema_id, location)?),
+        };
         Ok(RetroarchDistribution {
             name,
             release,
@@ -808,6 +863,7 @@ impl RetroarchDistribution {
             exec,
             base_config,
             config,
+            config_placement,
         })
     }
 }

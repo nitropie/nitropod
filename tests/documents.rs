@@ -8,9 +8,9 @@ mod support_json;
 use nitropod::json::{parse, Json};
 use nitropod::schema;
 use nitropod::{
-    Action, CatalogRef, Condition, DocumentError, DocumentKind, IdKind, OptionOrigin, Preset,
-    PresetOrigin, RefKind, Root, RuleConsequence, SelectionValue, TemplateRef, ValueType,
-    PRESET_SCHEMA_ID,
+    Action, CatalogRef, Condition, ConfigPlacement, DocumentError, DocumentKind, IdKind,
+    OptionOrigin, Preset, PresetOrigin, RefKind, RetroarchDistribution, Root, RuleConsequence,
+    SelectionValue, TemplateRef, ValueType, PRESET_SCHEMA_ID, RETROARCH_DISTRIBUTION_SCHEMA_ID,
 };
 
 use std::collections::BTreeSet;
@@ -1526,4 +1526,91 @@ fn preset_roundtrip_keeps_sparse_path_selection_and_template_id_only() {
                 .to_string(),
         }
     );
+}
+
+#[test]
+fn retroarch_distribution_config_placement_schema_and_parser_agree() {
+    let original = fixture_json("catalog/retroarch/distributions/retroarch-1.21.0.json");
+    let parsed = RetroarchDistribution::from_json(&original).expect("absent placement");
+    assert_eq!(parsed.config_placement, None);
+
+    let mut empty = original.clone();
+    empty.insert(
+        "configPlacement",
+        parse(r#"{"postIncludeKeys":[]}"#).expect("empty placement"),
+    );
+    schema::validate_schema(RETROARCH_DISTRIBUTION_SCHEMA_ID, &empty)
+        .expect("empty placement schema");
+    assert_eq!(
+        RetroarchDistribution::from_json(&empty)
+            .expect("empty placement parse")
+            .config_placement,
+        Some(ConfigPlacement {
+            post_include_keys: Vec::new(),
+        })
+    );
+
+    let mut populated = original.clone();
+    populated.insert(
+        "configPlacement",
+        parse(r#"{"postIncludeKeys":["savefile_directory","savestate_directory"]}"#)
+            .expect("populated placement"),
+    );
+    schema::validate_schema(RETROARCH_DISTRIBUTION_SCHEMA_ID, &populated)
+        .expect("populated placement schema");
+    assert_eq!(
+        RetroarchDistribution::from_json(&populated)
+            .expect("populated placement parse")
+            .config_placement,
+        Some(ConfigPlacement {
+            post_include_keys: vec![
+                "savefile_directory".to_string(),
+                "savestate_directory".to_string(),
+            ],
+        })
+    );
+
+    let mut missing = original.clone();
+    missing.insert("configPlacement", Json::Object(Default::default()));
+    assert!(schema::validate_schema(RETROARCH_DISTRIBUTION_SCHEMA_ID, &missing).is_err());
+    assert!(RetroarchDistribution::from_json(&missing).is_err());
+
+    let mut unknown = original.clone();
+    unknown.insert(
+        "configPlacement",
+        parse(r#"{"postIncludeKeys":[],"unknown":true}"#).expect("unknown member placement"),
+    );
+    assert!(schema::validate_schema(RETROARCH_DISTRIBUTION_SCHEMA_ID, &unknown).is_err());
+    assert!(RetroarchDistribution::from_json(&unknown).is_err());
+
+    let mut empty_key = original.clone();
+    empty_key.insert(
+        "configPlacement",
+        parse(r#"{"postIncludeKeys":[""]}"#).expect("empty key placement"),
+    );
+    assert!(schema::validate_schema(RETROARCH_DISTRIBUTION_SCHEMA_ID, &empty_key).is_err());
+    assert!(RetroarchDistribution::from_json(&empty_key).is_err());
+
+    for invalid_key in ["   ", "bad=key", "bad\nkey"] {
+        let mut document = original.clone();
+        let mut placement = Json::object();
+        placement.insert(
+            "postIncludeKeys",
+            Json::Array(vec![Json::String(invalid_key.to_string())]),
+        );
+        document.insert("configPlacement", placement);
+        let error = RetroarchDistribution::from_json(&document).expect_err("invalid config key");
+        assert_eq!(error.code(), "invalid_document", "key {:?}", invalid_key);
+    }
+
+    let mut duplicate = original.clone();
+    duplicate.insert(
+        "configPlacement",
+        parse(r#"{"postIncludeKeys":["savefile_directory","savefile_directory"]}"#)
+            .expect("duplicate placement"),
+    );
+    schema::validate_schema(RETROARCH_DISTRIBUTION_SCHEMA_ID, &duplicate)
+        .expect("schema engine has no uniqueItems");
+    let error = RetroarchDistribution::from_json(&duplicate).expect_err("duplicate config key");
+    assert_eq!(error.code(), "duplicate_id");
 }

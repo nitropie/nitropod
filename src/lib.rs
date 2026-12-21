@@ -15,14 +15,14 @@ pub mod schema;
 
 pub use cli::{error_json, run_cli, CliError, EXIT_CONFIG};
 pub use document::{
-    Action, Aliases, CatalogRef, ChoiceSet, Condition, ConfigExposure, CoreChoices, CoreMetadata,
-    DistributionMetadata, DocumentError, DocumentKind, ExecutableMetadata, GenericExecutable,
-    GenericTemplate, IdKind, OptionDef, OptionMetadata, OptionOrigin, Presentation,
-    PresentationRow, Preset, PresetOrigin, RefKind, RetroarchCore, RetroarchDistribution,
-    RetroarchTemplate, Rule, RuleConsequence, SelectionPath, SelectionValue, SetKeyTarget,
-    SystemFile, SystemFileMetadata, SystemFileSlot, SystemFiles, SystemIndex, TemplateOption, Tool,
-    ValueType, ALIASES_SCHEMA_ID, GENERIC_EXECUTABLE_SCHEMA_ID, GENERIC_TEMPLATE_SCHEMA_ID,
-    PRESENTATION_SCHEMA_ID, PRESET_SCHEMA_ID, RETROARCH_CORE_SCHEMA_ID,
+    Action, Aliases, CatalogRef, ChoiceSet, Condition, ConfigExposure, ConfigPlacement,
+    CoreChoices, CoreMetadata, DistributionMetadata, DocumentError, DocumentKind,
+    ExecutableMetadata, GenericExecutable, GenericTemplate, IdKind, OptionDef, OptionMetadata,
+    OptionOrigin, Presentation, PresentationRow, Preset, PresetOrigin, RefKind, RetroarchCore,
+    RetroarchDistribution, RetroarchTemplate, Rule, RuleConsequence, SelectionPath, SelectionValue,
+    SetKeyTarget, SystemFile, SystemFileMetadata, SystemFileSlot, SystemFiles, SystemIndex,
+    TemplateOption, Tool, ValueType, ALIASES_SCHEMA_ID, GENERIC_EXECUTABLE_SCHEMA_ID,
+    GENERIC_TEMPLATE_SCHEMA_ID, PRESENTATION_SCHEMA_ID, PRESET_SCHEMA_ID, RETROARCH_CORE_SCHEMA_ID,
     RETROARCH_DISTRIBUTION_SCHEMA_ID, RETROARCH_TEMPLATE_SCHEMA_ID, SYSTEM_FILES_SCHEMA_ID,
     SYSTEM_SCHEMA_ID, TOOL_SCHEMA_ID,
 };
