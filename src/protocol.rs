@@ -14,13 +14,44 @@ use crate::root::{Root, TemplateRef};
 
 use std::collections::{BTreeMap, BTreeSet};
 
+const OPTIONS_DOCUMENT_VERSION: i64 = 2;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RowGroupPolicy {
+    Plain,
+    CoreOption,
+    SystemFile,
+}
+
 struct RowSpec {
     path: String,
     value: SelectionValue,
     default: SelectionValue,
     explicit: bool,
     metadata_label: Option<String>,
+    metadata_category: Option<String>,
+    group_policy: RowGroupPolicy,
     choices: Vec<(Json, String)>,
+}
+
+fn resolve_group_path(spec: &RowSpec, presentation_row: Option<&PresentationRow>) -> Vec<String> {
+    let override_group = presentation_row.and_then(|row| row.group.as_deref());
+    match spec.group_policy {
+        RowGroupPolicy::Plain => override_group
+            .or(spec.metadata_category.as_deref())
+            .map(|group| vec![group.to_string()])
+            .unwrap_or_default(),
+        RowGroupPolicy::CoreOption => {
+            let leaf = override_group.or(spec.metadata_category.as_deref());
+            match leaf {
+                Some(group) if !group.eq_ignore_ascii_case("Core Options") => {
+                    vec!["Core Options".to_string(), group.to_string()]
+                }
+                _ => vec!["Core Options".to_string()],
+            }
+        }
+        RowGroupPolicy::SystemFile => vec![override_group.unwrap_or("System Files").to_string()],
+    }
 }
 
 fn selection_value_json(value: &SelectionValue) -> Json {
@@ -216,6 +247,8 @@ fn options_for_retroarch(
             explicit: explicit_paths.contains(&distribution_path),
             metadata_label: distribution_document
                 .map(|document| document.metadata.distribution_name.clone()),
+            metadata_category: None,
+            group_policy: RowGroupPolicy::Plain,
             choices: distribution_choices,
         },
     );
@@ -243,6 +276,8 @@ fn options_for_retroarch(
                 default: SelectionValue::Value(definition.default.clone()),
                 explicit: explicit_paths.contains(&path),
                 metadata_label: Some(definition.metadata.label.clone()),
+                metadata_category: definition.metadata.category.clone(),
+                group_policy: RowGroupPolicy::Plain,
                 choices: enum_choices(definition),
             },
         );
@@ -278,6 +313,8 @@ fn options_for_retroarch(
             default: SelectionValue::Value(core_default),
             explicit: explicit_paths.contains(&core_path),
             metadata_label: core_document.map(|document| document.metadata.display_name.clone()),
+            metadata_category: None,
+            group_policy: RowGroupPolicy::Plain,
             choices: core_choices,
         },
     );
@@ -311,6 +348,8 @@ fn options_for_retroarch(
                     default: SelectionValue::Value(definition.default.clone()),
                     explicit: explicit_paths.contains(&path),
                     metadata_label: Some(definition.metadata.label.clone()),
+                    metadata_category: definition.metadata.category.clone(),
+                    group_policy: RowGroupPolicy::CoreOption,
                     choices: enum_choices(definition),
                 },
             );
@@ -355,6 +394,8 @@ fn options_for_retroarch(
                 default,
                 explicit: explicit_paths.contains(&path),
                 metadata_label,
+                metadata_category: None,
+                group_policy: RowGroupPolicy::SystemFile,
                 choices,
             },
         );
@@ -403,6 +444,8 @@ fn options_for_generic(
             explicit: explicit_paths.contains(&executable_path),
             metadata_label: executable_document
                 .map(|document| document.metadata.display_name.clone()),
+            metadata_category: None,
+            group_policy: RowGroupPolicy::Plain,
             choices: executable_choices,
         },
     );
@@ -418,6 +461,8 @@ fn options_for_generic(
                 default: SelectionValue::Value(option.default.clone()),
                 explicit: explicit_paths.contains(&path),
                 metadata_label: Some(option.metadata.label.clone()),
+                metadata_category: option.metadata.category.clone(),
+                group_policy: RowGroupPolicy::Plain,
                 choices: template_option_choices(option),
             },
         );
@@ -468,8 +513,12 @@ fn row_with_problems_json(
         .or_else(|| spec.metadata_label.clone())
         .unwrap_or_else(|| spec.path.clone());
     object.insert("label", Json::String(label));
-    if let Some(group) = presentation_row.and_then(|row| row.group.clone()) {
-        object.insert("group", Json::String(group));
+    let group = resolve_group_path(spec, presentation_row);
+    if !group.is_empty() {
+        object.insert(
+            "group",
+            Json::Array(group.into_iter().map(Json::String).collect()),
+        );
     }
     if switch {
         if let Some(row) = presentation_row {
@@ -628,7 +677,7 @@ pub fn options_document(
 
     let mut document = Json::object();
     document.insert("schema", Json::String("nitropod.options".to_string()));
-    document.insert("version", Json::Number(SUPPORTED_DOCUMENT_VERSION));
+    document.insert("version", Json::Number(OPTIONS_DOCUMENT_VERSION));
     document.insert("system", Json::String(system.to_string()));
     document.insert("template", Json::String(effective_preset.template.clone()));
     if index.templates.len() > 1 {

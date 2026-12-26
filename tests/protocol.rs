@@ -91,12 +91,20 @@ fn error_document(output: Output) -> Json {
     value
 }
 
-fn assert_schema_document(document: &Json, schema_name: &str, schema_id: &str) {
+fn assert_schema_document(
+    document: &Json,
+    schema_name: &str,
+    schema_id: &str,
+    expected_version: i64,
+) {
     assert_eq!(
         document.get("schema").and_then(Json::as_str),
         Some(schema_id)
     );
-    assert_eq!(document.get("version").and_then(Json::as_i64), Some(1));
+    assert_eq!(
+        document.get("version").and_then(Json::as_i64),
+        Some(expected_version)
+    );
     schema::validate_schema(schema_name, document)
         .unwrap_or_else(|error| panic!("{}: {}", schema_id, error));
 }
@@ -185,21 +193,22 @@ fn set_presentation_row_values(scratch: &TempRoot, path: &str, values: &[(&str, 
 
 #[test]
 fn protocol_schemas_are_published_for_nitropod_documents() {
-    for (name, id, suffix) in [
-        ("options", "nitropod.options", "options"),
-        ("presets", "nitropod.presets", "presets"),
+    for (name, id, suffix, version) in [
+        ("options", "nitropod.options", "options", 2),
+        ("presets", "nitropod.presets", "presets", 1),
         (
             "validate-result",
             "nitropod.validate-result",
             "validate-result",
+            1,
         ),
-        ("error", "nitropod.error", "error"),
+        ("error", "nitropod.error", "error", 1),
     ] {
         let text = schema::schema_text(name).expect("protocol schema text");
         let schema_value = parse(text).expect("schema is valid JSON");
         assert_eq!(
             schema_value.get("$id").and_then(Json::as_str),
-            Some(format!("urn:nitropie:nitropod:{}:1", suffix).as_str())
+            Some(format!("urn:nitropie:nitropod:{}:{}", suffix, version).as_str())
         );
         assert_eq!(
             schema_value
@@ -215,7 +224,7 @@ fn protocol_schemas_are_published_for_nitropod_documents() {
                 .and_then(|properties| properties.get("version"))
                 .and_then(|version| version.get("const"))
                 .and_then(Json::as_i64),
-            Some(1)
+            Some(version)
         );
         assert!(schema::validate_schema(name, &Json::Null).is_err());
     }
@@ -229,11 +238,11 @@ fn options_without_config_emits_exact_presentation_rows() {
         &root_args(&fixture_root(), &["options", "--system", "nes"]),
     );
     let document = success_document(output);
-    assert_schema_document(&document, "options", "nitropod.options");
+    assert_schema_document(&document, "options", "nitropod.options", 2);
     let expected = parse(
         r#"{
           "schema": "nitropod.options",
-          "version": 1,
+          "version": 2,
           "system": "nes",
           "template": "nes-retroarch",
           "rows": [
@@ -256,7 +265,7 @@ fn options_without_config_emits_exact_presentation_rows() {
               "path": "config.video_threaded",
               "widget": "switch",
               "label": "Threaded video",
-              "group": "Video",
+              "group": ["Video"],
               "on": "true",
               "off": "false",
               "value": "false",
@@ -269,7 +278,7 @@ fn options_without_config_emits_exact_presentation_rows() {
               "path": "coreOptions.fceumm.fceumm_game_genie",
               "widget": "switch",
               "label": "Lock-on Game Genie",
-              "group": "Cheats",
+              "group": ["Core Options", "Cheats"],
               "on": "enabled",
               "off": "disabled",
               "value": "disabled",
@@ -282,6 +291,7 @@ fn options_without_config_emits_exact_presentation_rows() {
               "path": "systemFiles.gamegenie",
               "widget": "choice",
               "label": "Game Genie ROM",
+              "group": ["System Files"],
               "choices": [
                 {"value": "gamegenie-rom", "label": "Game Genie (1990)"},
                 {"value": null, "label": "None"}
@@ -417,7 +427,7 @@ fn options_with_config_marks_explicit_values_and_keeps_defaults() {
     let config = fixture_root().join(PRESET_GAMEGENIE);
     let output = run_binary(&scratch, &config_args(&fixture_root(), "options", &config));
     let document = success_document(output);
-    assert_schema_document(&document, "options", "nitropod.options");
+    assert_schema_document(&document, "options", "nitropod.options", 2);
     assert_eq!(
         document.get("template").and_then(Json::as_str),
         Some("nes-retroarch")
@@ -480,7 +490,7 @@ fn options_lists_templates_only_when_system_has_several() {
         &root_args(scratch.path(), &["options", "--system", "n64"]),
     );
     let document = success_document(output);
-    assert_schema_document(&document, "options", "nitropod.options");
+    assert_schema_document(&document, "options", "nitropod.options", 2);
     assert_eq!(
         document.get("template").and_then(Json::as_str),
         Some("n64-mupen64plus-standalone")
@@ -538,7 +548,7 @@ fn options_lists_templates_only_when_system_has_several() {
         ),
     );
     let configured = success_document(output);
-    assert_schema_document(&configured, "options", "nitropod.options");
+    assert_schema_document(&configured, "options", "nitropod.options", 2);
     assert_eq!(
         configured.get("template").and_then(Json::as_str),
         Some("n64-retroarch")
@@ -570,7 +580,7 @@ fn presets_embeds_full_indexed_preset_documents_and_system_default() {
         &root_args(&fixture_root(), &["presets", "--system", "nes"]),
     );
     let document = success_document(output);
-    assert_schema_document(&document, "presets", "nitropod.presets");
+    assert_schema_document(&document, "presets", "nitropod.presets", 1);
     let presets = document
         .get("presets")
         .and_then(Json::as_array)
@@ -584,7 +594,7 @@ fn presets_embeds_full_indexed_preset_documents_and_system_default() {
     ];
     assert_eq!(presets, &expected);
     for preset in presets {
-        assert_schema_document(preset, "preset", "nitropod.preset");
+        assert_schema_document(preset, "preset", "nitropod.preset", 1);
     }
     assert_eq!(
         document.get("systemDefault").and_then(Json::as_str),
@@ -601,7 +611,7 @@ fn validate_reports_compatible_and_incompatible_problems_with_fixes() {
         &config_args(&fixture_root(), "validate", &compatible),
     );
     let document = success_document(output);
-    assert_schema_document(&document, "validate-result", "nitropod.validate-result");
+    assert_schema_document(&document, "validate-result", "nitropod.validate-result", 1);
     assert_eq!(
         document.get("status").and_then(Json::as_str),
         Some("compatible")
@@ -632,7 +642,7 @@ fn validate_reports_compatible_and_incompatible_problems_with_fixes() {
     let config = write_config(&scratch, "broken.json", &broken);
     let output = run_binary(&scratch, &config_args(&fixture_root(), "validate", &config));
     let result = success_document(output);
-    assert_schema_document(&result, "validate-result", "nitropod.validate-result");
+    assert_schema_document(&result, "validate-result", "nitropod.validate-result", 1);
     assert_eq!(
         result.get("status").and_then(Json::as_str),
         Some("incompatible")
@@ -673,7 +683,7 @@ fn validate_reports_compatible_and_incompatible_problems_with_fixes() {
 
     let options_output = run_binary(&scratch, &config_args(&fixture_root(), "options", &config));
     let options = success_document(options_output);
-    assert_schema_document(&options, "options", "nitropod.options");
+    assert_schema_document(&options, "options", "nitropod.options", 2);
     let slot_problems = row(&options, "systemFiles.gamegenie")
         .get("problems")
         .and_then(Json::as_array)
@@ -740,7 +750,7 @@ fn repair_prints_repaired_preset_and_leaves_source_untouched() {
     let before = snapshot_file(&config);
     let output = run_binary(&scratch, &config_args(&fixture_root(), "repair", &config));
     let repaired = success_document(output);
-    assert_schema_document(&repaired, "preset", "nitropod.preset");
+    assert_schema_document(&repaired, "preset", "nitropod.preset", 1);
     let expected = parse(
         r#"{
           "schema": "nitropod.preset",
@@ -769,7 +779,7 @@ fn presentation_falls_back_to_catalog_metadata_then_raw_path() {
     let config = fixture_root().join(PRESET_GAMEGENIE);
     let output = run_binary(&scratch, &config_args(scratch.path(), "options", &config));
     let document = success_document(output);
-    assert_schema_document(&document, "options", "nitropod.options");
+    assert_schema_document(&document, "options", "nitropod.options", 2);
     let paths: Vec<&str> = document
         .get("rows")
         .and_then(Json::as_array)
@@ -840,7 +850,7 @@ fn presentation_falls_back_to_catalog_metadata_then_raw_path() {
         &root_args(scratch.path(), &["options", "--system", "nes"]),
     );
     let defaulted = success_document(output);
-    assert_schema_document(&defaulted, "options", "nitropod.options");
+    assert_schema_document(&defaulted, "options", "nitropod.options", 2);
     let slot = row(&defaulted, "systemFiles.gamegenie");
     assert_eq!(
         slot.get("label").and_then(Json::as_str),
@@ -867,7 +877,7 @@ fn validate_rejects_stored_v1_and_too_new_documents_without_reading_them() {
         let before = snapshot_file(&config);
         let output = run_binary(&scratch, &config_args(&fixture_root(), "validate", &config));
         let document = success_document(output);
-        assert_schema_document(&document, "validate-result", "nitropod.validate-result");
+        assert_schema_document(&document, "validate-result", "nitropod.validate-result", 1);
         assert_eq!(
             document.get("status").and_then(Json::as_str),
             Some("incompatible"),
@@ -921,7 +931,7 @@ fn validate_reports_unknown_template_as_incompatible() {
     let config = write_config(&scratch, "unknown-template.json", &preset);
     let output = run_binary(&scratch, &config_args(&fixture_root(), "validate", &config));
     let document = success_document(output);
-    assert_schema_document(&document, "validate-result", "nitropod.validate-result");
+    assert_schema_document(&document, "validate-result", "nitropod.validate-result", 1);
     assert_eq!(
         document.get("status").and_then(Json::as_str),
         Some("incompatible")
@@ -1121,7 +1131,7 @@ fn validate_maps_type_changed_to_contract_kind_and_rejects_non_contract_schema_k
     let config = write_config(&scratch, "null-options.json", &preset);
     let output = run_binary(&scratch, &config_args(&fixture_root(), "validate", &config));
     let document = success_document(output);
-    assert_schema_document(&document, "validate-result", "nitropod.validate-result");
+    assert_schema_document(&document, "validate-result", "nitropod.validate-result", 1);
     let expected_problems = parse(
         r#"[
           {
@@ -1167,7 +1177,7 @@ fn validate_maps_type_changed_to_contract_kind_and_rejects_non_contract_schema_k
 
     let output = run_binary(&scratch, &config_args(&fixture_root(), "options", &config));
     let options = success_document(output);
-    assert_schema_document(&options, "options", "nitropod.options");
+    assert_schema_document(&options, "options", "nitropod.options", 2);
     let mut broken_options = options;
     broken_options
         .as_object_mut()
@@ -1212,7 +1222,7 @@ fn options_emit_strings_for_type_changed_non_slot_rows_and_null_for_valid_slot()
     let config = write_config(&scratch, "nes-null-options.json", &preset);
     let output = run_binary(&scratch, &config_args(&fixture_root(), "options", &config));
     let document = success_document(output);
-    assert_schema_document(&document, "options", "nitropod.options");
+    assert_schema_document(&document, "options", "nitropod.options", 2);
     let threaded = row(&document, "config.video_threaded");
     assert_eq!(
         threaded.get("value"),
@@ -1285,7 +1295,7 @@ fn options_emit_strings_for_type_changed_non_slot_rows_and_null_for_valid_slot()
         ),
     );
     let generic_options = success_document(output);
-    assert_schema_document(&generic_options, "options", "nitropod.options");
+    assert_schema_document(&generic_options, "options", "nitropod.options", 2);
     let gamemode = row(&generic_options, "options.gamemode");
     assert_eq!(
         gamemode.get("value"),
@@ -1341,7 +1351,7 @@ fn malformed_empty_schema_header_is_named_error_while_nonempty_legacy_is_incompa
     let legacy_before = snapshot_file(&legacy);
     let output = run_binary(&scratch, &config_args(&fixture_root(), "validate", &legacy));
     let document = success_document(output);
-    assert_schema_document(&document, "validate-result", "nitropod.validate-result");
+    assert_schema_document(&document, "validate-result", "nitropod.validate-result", 1);
     assert_eq!(
         document.get("status").and_then(Json::as_str),
         Some("incompatible")

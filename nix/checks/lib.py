@@ -167,7 +167,7 @@ EXPECTED_RETROARCH_ROWS = [
         "widget": "switch",
         "on": "true",
         "off": "false",
-        "group": "Video",
+        "group": ["Video"],
         "value": "false",
         "default": "false",
         "explicit": False,
@@ -180,7 +180,7 @@ EXPECTED_RETROARCH_ROWS = [
         "widget": "switch",
         "on": "true",
         "off": "false",
-        "group": "Video",
+        "group": ["Video"],
         "value": "false",
         "default": "false",
         "explicit": False,
@@ -213,7 +213,7 @@ EXPECTED_RETROARCH_ROWS = [
         "widget": "switch",
         "on": "enabled",
         "off": "disabled",
-        "group": "Cheats",
+        "group": ["Core Options", "Cheats"],
         "value": "disabled",
         "default": "disabled",
         "explicit": False,
@@ -224,6 +224,7 @@ EXPECTED_RETROARCH_ROWS = [
         "path": "systemFiles.gamegenie",
         "label": "Game Genie ROM",
         "widget": "choice",
+        "group": ["System Files"],
         "choices": [
             {"label": "Game Genie (1990)", "value": "gamegenie-rom"},
             {"label": "None", "value": None},
@@ -256,7 +257,7 @@ EXPECTED_GENERIC_ROWS = [
         "widget": "switch",
         "on": "on",
         "off": "off",
-        "group": "General",
+        "group": ["General"],
         "value": "off",
         "default": "off",
         "explicit": False,
@@ -445,7 +446,7 @@ EXPECTED_PROBED_PRESETS_DOCUMENT = {
 
 EXPECTED_PROBED_OPTIONS_DOCUMENT = {
     "schema": "nitropod.options",
-    "version": 1,
+    "version": 2,
     "system": "test",
     "template": "test-probed",
     "rows": [
@@ -479,6 +480,7 @@ EXPECTED_PROBED_OPTIONS_DOCUMENT = {
             "path": "coreOptions.probed.audio_latency",
             "label": "Audio latency",
             "widget": "choice",
+            "group": ["Core Options", "Patched category"],
             "choices": [
                 {"label": "low", "value": "low"},
                 {"label": 'High "label"', "value": "high"},
@@ -494,6 +496,7 @@ EXPECTED_PROBED_OPTIONS_DOCUMENT = {
             "path": "coreOptions.probed.no_category",
             "label": "No category",
             "widget": "choice",
+            "group": ["Core Options"],
             "choices": [
                 {"label": "Auto", "value": "auto"},
                 {"label": "Presentation Manual", "value": "manual"},
@@ -508,6 +511,7 @@ EXPECTED_PROBED_OPTIONS_DOCUMENT = {
             "path": "coreOptions.probed.manual_only",
             "label": "Manual add",
             "widget": "choice",
+            "group": ["Core Options"],
             "choices": [
                 {"label": "Off Manual", "value": "off"},
                 {"label": "On Manual", "value": "on"},
@@ -635,7 +639,7 @@ def main():
                 options_doc,
                 {
                     "schema": "nitropod.options",
-                    "version": 1,
+                    "version": 2,
                     "system": system,
                     "template": "test-retroarch",
                     "templates": EXPECTED_TEMPLATES,
@@ -665,7 +669,7 @@ def main():
                 generic_options,
                 {
                     "schema": "nitropod.options",
-                    "version": 1,
+                    "version": 2,
                     "system": system,
                     "template": "test-generic",
                     "templates": EXPECTED_TEMPLATES,
@@ -868,7 +872,7 @@ def main():
             inherit_options,
             {
                 "schema": "nitropod.options",
-                "version": 1,
+                "version": 2,
                 "system": "test",
                 "template": "test-retroarch",
                 "templates": EXPECTED_TEMPLATES,
