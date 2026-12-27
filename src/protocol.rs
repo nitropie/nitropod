@@ -202,7 +202,16 @@ fn template_option_choices(option: &TemplateOption) -> Vec<(Json, String)> {
         .value_type
         .values()
         .iter()
-        .map(|value| row_choice(Json::String(value.clone()), value.clone()))
+        .map(|value| {
+            let label = option
+                .metadata
+                .value_labels
+                .as_ref()
+                .and_then(|labels| labels.get(value))
+                .cloned()
+                .unwrap_or_else(|| value.clone());
+            row_choice(Json::String(value.clone()), label)
+        })
         .collect()
 }
 
@@ -451,7 +460,17 @@ fn options_for_generic(
     );
     order.push(executable_path);
 
-    for (name, option) in &template.options {
+    append_template_option_rows(&template.options, effective, explicit_paths, rows, order);
+}
+
+fn append_template_option_rows(
+    options: &BTreeMap<String, TemplateOption>,
+    effective: &EffectiveConfig,
+    explicit_paths: &BTreeSet<String>,
+    rows: &mut BTreeMap<String, RowSpec>,
+    order: &mut Vec<String>,
+) {
+    for (name, option) in options {
         let path = format!("options.{}", name);
         rows.insert(
             path.clone(),
@@ -478,6 +497,7 @@ fn unavailable_row_reasons(
     let rules = match template {
         TemplateRef::Retroarch(template) => &template.rules,
         TemplateRef::Generic(template) => &template.rules,
+        TemplateRef::Yquake2(template) => &template.rules,
     };
     let mut reasons = BTreeMap::new();
     for rule in rules {
@@ -577,6 +597,12 @@ fn template_label(root: &Root, template_id: &str) -> String {
             .resolve_executable(&template.executable.default.to_string())
             .map(|document| document.metadata.display_name.clone())
             .unwrap_or_else(|_| template_id.to_string()),
+        Some(TemplateRef::Yquake2(template)) => template
+            .executables
+            .get(&template.default_extension)
+            .and_then(|exe| root.resolve_executable(&exe.to_string()).ok())
+            .map(|document| document.metadata.display_name.clone())
+            .unwrap_or_else(|| template_id.to_string()),
         None => template_id.to_string(),
     }
 }
@@ -633,6 +659,13 @@ pub fn options_document(
         TemplateRef::Generic(generic) => options_for_generic(
             root,
             generic,
+            &evaluation.config,
+            &explicit_paths,
+            &mut specs,
+            &mut order,
+        ),
+        TemplateRef::Yquake2(yquake2) => append_template_option_rows(
+            &yquake2.options,
             &evaluation.config,
             &explicit_paths,
             &mut specs,

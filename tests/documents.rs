@@ -702,7 +702,7 @@ fn resolves_explicit_and_moving_alias_refs_to_exact_targets() {
             assert_eq!(template.id, "nes-retroarch");
             assert_eq!(template.system, "nes");
         }
-        TemplateRef::Generic(_) => panic!("expected retroarch template"),
+        other => panic!("expected retroarch template, got {other:?}"),
     }
     match root
         .template("n64-mupen64plus-standalone")
@@ -712,7 +712,7 @@ fn resolves_explicit_and_moving_alias_refs_to_exact_targets() {
             assert_eq!(template.id, "n64-mupen64plus-standalone");
             assert_eq!(template.system, "n64");
         }
-        TemplateRef::Retroarch(_) => panic!("expected generic template"),
+        other => panic!("expected generic template, got {other:?}"),
     }
 
     assert_eq!(

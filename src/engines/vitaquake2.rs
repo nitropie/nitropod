@@ -3,6 +3,7 @@
 use crate::engines::{
     RetroarchCoreSpecialization, RetroarchSpecializationContext, RetroarchSpecializationOutput,
 };
+use crate::game::content_directory_basename;
 use crate::handler::HandlerError;
 
 use std::path::Path;
@@ -43,7 +44,8 @@ impl RetroarchCoreSpecialization for Vitaquake2Specialization {
                 }
                 text.to_string()
             }
-            None => content_directory_basename(ctx.content)?,
+            None => content_directory_basename(ctx.content, "vitaquake2")
+                .map_err(HandlerError::config)?,
         };
         let flavors = ctx.core.flavors.as_ref().ok_or_else(|| {
             HandlerError::config(format!(
@@ -70,38 +72,6 @@ impl RetroarchCoreSpecialization for Vitaquake2Specialization {
         plan.libretro_directory_override = Some(libretro_directory);
         Ok(())
     }
-}
-
-fn content_directory_basename(content: &Path) -> Result<String, HandlerError> {
-    let dir = if content.is_dir() {
-        content
-    } else {
-        content.parent().ok_or_else(|| {
-            HandlerError::config(format!(
-                "cannot determine vitaquake2 extension from content path \"{}\"",
-                content.display()
-            ))
-        })?
-    };
-    let name = dir.file_name().ok_or_else(|| {
-        HandlerError::config(format!(
-            "cannot determine vitaquake2 extension from content path \"{}\"",
-            content.display()
-        ))
-    })?;
-    let text = name.to_str().ok_or_else(|| {
-        HandlerError::config(format!(
-            "vitaquake2 content directory name in \"{}\" is not valid UTF-8",
-            content.display()
-        ))
-    })?;
-    if text.is_empty() {
-        return Err(HandlerError::config(format!(
-            "cannot determine vitaquake2 extension from content path \"{}\"",
-            content.display()
-        )));
-    }
-    Ok(text.to_string())
 }
 
 fn library_parent_directory(extension: &str, library: &str) -> Result<String, HandlerError> {

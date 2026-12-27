@@ -279,7 +279,7 @@ impl fmt::Display for DocumentError {
 
 impl std::error::Error for DocumentError {}
 
-fn invalid(location: &str, schema: &str, message: impl Into<String>) -> DocumentError {
+pub(crate) fn invalid(location: &str, schema: &str, message: impl Into<String>) -> DocumentError {
     DocumentError::InvalidDocument {
         location: location.to_string(),
         schema: schema.to_string(),
@@ -287,7 +287,7 @@ fn invalid(location: &str, schema: &str, message: impl Into<String>) -> Document
     }
 }
 
-fn object_value<'a>(
+pub(crate) fn object_value<'a>(
     value: &'a Json,
     what: &str,
     schema_id: &str,
@@ -320,7 +320,7 @@ fn string_value<'a>(
         .ok_or_else(|| invalid(location, schema_id, format!("{} must be a string", what)))
 }
 
-fn string_field<'a>(
+pub(crate) fn string_field<'a>(
     object: &'a BTreeMap<String, Json>,
     key: &str,
     schema_id: &str,
@@ -332,7 +332,7 @@ fn string_field<'a>(
     string_value(value, &format!("field \"{}\"", key), schema_id, location)
 }
 
-fn optional_string_field(
+pub(crate) fn optional_string_field(
     object: &BTreeMap<String, Json>,
     key: &str,
     schema_id: &str,
@@ -458,7 +458,7 @@ impl fmt::Display for CatalogRef {
     }
 }
 
-fn parse_catalog_ref(
+pub(crate) fn parse_catalog_ref(
     text: &str,
     schema_id: &str,
     location: &str,
@@ -1737,7 +1737,11 @@ pub struct Rule {
     pub consequence: RuleConsequence,
 }
 
-fn parse_rules(value: &Json, schema_id: &str, location: &str) -> Result<Vec<Rule>, DocumentError> {
+pub(crate) fn parse_rules(
+    value: &Json,
+    schema_id: &str,
+    location: &str,
+) -> Result<Vec<Rule>, DocumentError> {
     let mut rules = Vec::new();
     let mut ids = BTreeSet::new();
     for rule_value in array_value(value, "rules", schema_id, location)? {
@@ -1945,6 +1949,84 @@ pub struct GenericTemplate {
     pub rules: Vec<Rule>,
 }
 
+pub(crate) fn parse_template_options(
+    options_value: &Json,
+    schema_id: &str,
+    location: &str,
+) -> Result<BTreeMap<String, TemplateOption>, DocumentError> {
+    let options_object = object_value(options_value, "options", schema_id, location)?;
+    let mut options = BTreeMap::new();
+    for (name, option_value) in options_object {
+        if name.is_empty() || name.contains('.') {
+            return Err(invalid(
+                location,
+                schema_id,
+                format!(
+                    "template option \"{}\" must be non-empty without dots",
+                    name
+                ),
+            ));
+        }
+        let option_object = object_value(option_value, "template option", schema_id, location)?;
+        let type_value = option_object
+            .get("type")
+            .ok_or_else(|| invalid(location, schema_id, "template option has no type"))?;
+        let value_type = parse_value_type(type_value, schema_id, location)?;
+        let default = string_field(option_object, "default", schema_id, location)?.to_string();
+        if !value_type.values().iter().any(|item| item == &default) {
+            return Err(invalid(
+                location,
+                schema_id,
+                format!(
+                    "template option \"{}\" default \"{}\" is not one of its values",
+                    name, default
+                ),
+            ));
+        }
+        let metadata_value = option_object
+            .get("metadata")
+            .ok_or_else(|| invalid(location, schema_id, "template option has no metadata"))?;
+        let metadata = parse_option_metadata(metadata_value, schema_id, location)?;
+        let apply = match option_object.get("apply") {
+            None => None,
+            Some(apply_value) => {
+                let apply_object = object_value(apply_value, "apply", schema_id, location)?;
+                let mut apply = BTreeMap::new();
+                for (option_value, actions_value) in apply_object {
+                    if !value_type.values().iter().any(|item| item == option_value) {
+                        return Err(invalid(
+                            location,
+                            schema_id,
+                            format!(
+                                "template option \"{}\" apply value \"{}\" is not one of its values",
+                                name, option_value
+                            ),
+                        ));
+                    }
+                    let actions_array =
+                        array_value(actions_value, "apply actions", schema_id, location)?;
+                    let mut actions = Vec::new();
+                    for action_value in actions_array {
+                        actions.push(parse_action(action_value, schema_id, location)?);
+                    }
+                    apply.insert(option_value.clone(), actions);
+                }
+                Some(apply)
+            }
+        };
+        options.insert(
+            name.clone(),
+            TemplateOption {
+                value_type,
+                default,
+                metadata,
+                apply,
+            },
+        );
+    }
+    Ok(options)
+}
+
 impl GenericTemplate {
     pub fn from_json(value: &Json) -> Result<Self, DocumentError> {
         Self::parse_at(value, "<json>")
@@ -1975,76 +2057,7 @@ impl GenericTemplate {
         let options_value = object
             .get("options")
             .ok_or_else(|| invalid(location, schema_id, "missing field \"options\""))?;
-        let options_object = object_value(options_value, "options", schema_id, location)?;
-        let mut options = BTreeMap::new();
-        for (name, option_value) in options_object {
-            if name.is_empty() || name.contains('.') {
-                return Err(invalid(
-                    location,
-                    schema_id,
-                    format!(
-                        "template option \"{}\" must be non-empty without dots",
-                        name
-                    ),
-                ));
-            }
-            let option_object = object_value(option_value, "template option", schema_id, location)?;
-            let type_value = option_object
-                .get("type")
-                .ok_or_else(|| invalid(location, schema_id, "template option has no type"))?;
-            let value_type = parse_value_type(type_value, schema_id, location)?;
-            let default = string_field(option_object, "default", schema_id, location)?.to_string();
-            if !value_type.values().iter().any(|item| item == &default) {
-                return Err(invalid(
-                    location,
-                    schema_id,
-                    format!(
-                        "template option \"{}\" default \"{}\" is not one of its values",
-                        name, default
-                    ),
-                ));
-            }
-            let metadata_value = option_object
-                .get("metadata")
-                .ok_or_else(|| invalid(location, schema_id, "template option has no metadata"))?;
-            let metadata = parse_option_metadata(metadata_value, schema_id, location)?;
-            let apply = match option_object.get("apply") {
-                None => None,
-                Some(apply_value) => {
-                    let apply_object = object_value(apply_value, "apply", schema_id, location)?;
-                    let mut apply = BTreeMap::new();
-                    for (option_value, actions_value) in apply_object {
-                        if !value_type.values().iter().any(|item| item == option_value) {
-                            return Err(invalid(
-                                location,
-                                schema_id,
-                                format!(
-                                    "template option \"{}\" apply value \"{}\" is not one of its values",
-                                    name, option_value
-                                ),
-                            ));
-                        }
-                        let actions_array =
-                            array_value(actions_value, "apply actions", schema_id, location)?;
-                        let mut actions = Vec::new();
-                        for action_value in actions_array {
-                            actions.push(parse_action(action_value, schema_id, location)?);
-                        }
-                        apply.insert(option_value.clone(), actions);
-                    }
-                    Some(apply)
-                }
-            };
-            options.insert(
-                name.clone(),
-                TemplateOption {
-                    value_type,
-                    default,
-                    metadata,
-                    apply,
-                },
-            );
-        }
+        let options = parse_template_options(options_value, schema_id, location)?;
         let rules_value = object
             .get("rules")
             .ok_or_else(|| invalid(location, schema_id, "missing field \"rules\""))?;

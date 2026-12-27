@@ -100,5 +100,6 @@ pub fn handler_for(template: TemplateRef<'_>) -> &'static dyn Handler {
     match template {
         TemplateRef::Retroarch(_) => &crate::retroarch::RetroarchHandler,
         TemplateRef::Generic(_) => &crate::generic::GenericHandler,
+        TemplateRef::Yquake2(_) => &crate::yquake2::Yquake2Handler,
     }
 }

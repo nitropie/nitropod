@@ -1,0 +1,211 @@
+//! Standalone Yamagi Quake II template document and launch handler.
+
+use crate::document::{
+    invalid, object_value, optional_string_field, parse_catalog_ref, string_field, CatalogRef,
+    DocumentError, Rule, StdinPolicy, TemplateOption,
+};
+use crate::evaluation::EffectiveConfig;
+use crate::game::{load_game_manifest, GameManifest};
+use crate::handler::{Handler, HandlerError, LaunchPlan};
+use crate::json::Json;
+use crate::root::{Root, TemplateRef};
+use crate::standalone::{
+    parent_of_game_dir, parse_standalone_template, resolve_extension, resolve_video_settings,
+    save_dir_launch_env, validate_relative_subdir, validate_save_dir,
+};
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+pub const YQUAKE2_TEMPLATE_SCHEMA_ID: &str = "nitropod.yquake2.template";
+pub const DEFAULT_YQUAKE2_CFG_DIR: &str = "yquake2";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Yquake2Template {
+    pub id: String,
+    pub system: String,
+    pub executables: BTreeMap<String, CatalogRef>,
+    pub default_extension: String,
+    pub save_dir: String,
+    pub cfg_dir: String,
+    pub options: BTreeMap<String, TemplateOption>,
+    pub rules: Vec<Rule>,
+}
+
+impl Yquake2Template {
+    pub fn from_json(value: &Json) -> Result<Self, DocumentError> {
+        Self::parse_at(value, "<json>")
+    }
+
+    pub(crate) fn parse_at(value: &Json, location: &str) -> Result<Self, DocumentError> {
+        let schema_id = YQUAKE2_TEMPLATE_SCHEMA_ID;
+        let header = parse_standalone_template(value, schema_id, location)?;
+        let executables_value = header
+            .object
+            .get("executables")
+            .ok_or_else(|| invalid(location, schema_id, "missing field \"executables\""))?;
+        let executables_object =
+            object_value(executables_value, "executables", schema_id, location)?;
+        if executables_object.is_empty() {
+            return Err(invalid(
+                location,
+                schema_id,
+                "field \"executables\" must not be empty",
+            ));
+        }
+        let mut executables = BTreeMap::new();
+        for (extension, ref_value) in executables_object {
+            validate_relative_subdir(extension, "executables key")
+                .map_err(|message| invalid(location, schema_id, message))?;
+            let text = ref_value.as_str().ok_or_else(|| {
+                invalid(
+                    location,
+                    schema_id,
+                    format!("executables.{} must be a string", extension),
+                )
+            })?;
+            let catalog_ref = parse_catalog_ref(text, schema_id, location)?;
+            executables.insert(extension.clone(), catalog_ref);
+        }
+        let default_extension =
+            string_field(header.object, "defaultExtension", schema_id, location)?.to_string();
+        validate_relative_subdir(&default_extension, "defaultExtension")
+            .map_err(|message| invalid(location, schema_id, message))?;
+        if !executables.contains_key(&default_extension) {
+            return Err(invalid(
+                location,
+                schema_id,
+                format!(
+                    "defaultExtension \"{}\" is not listed in executables",
+                    default_extension
+                ),
+            ));
+        }
+        let save_dir = string_field(header.object, "saveDir", schema_id, location)?.to_string();
+        validate_save_dir(&save_dir, "saveDir")
+            .map_err(|message| invalid(location, schema_id, message))?;
+        let cfg_dir = optional_string_field(header.object, "cfgDir", schema_id, location)?
+            .unwrap_or_else(|| DEFAULT_YQUAKE2_CFG_DIR.to_string());
+        validate_relative_subdir(&cfg_dir, "cfgDir")
+            .map_err(|message| invalid(location, schema_id, message))?;
+        Ok(Yquake2Template {
+            id: header.id,
+            system: header.system,
+            executables,
+            default_extension,
+            save_dir,
+            cfg_dir,
+            options: header.options,
+            rules: header.rules,
+        })
+    }
+}
+
+pub struct Yquake2Handler;
+
+impl Handler for Yquake2Handler {
+    fn compose(
+        &self,
+        root: &Root,
+        template: TemplateRef<'_>,
+        effective: &EffectiveConfig,
+        content: &Path,
+        launch_dir: &Path,
+    ) -> Result<LaunchPlan, HandlerError> {
+        let game =
+            load_game_manifest(content).map_err(|error| HandlerError::config(error.to_string()))?;
+        self.compose_for_game(root, template, effective, &game, launch_dir)
+    }
+
+    fn compose_for_game(
+        &self,
+        root: &Root,
+        template: TemplateRef<'_>,
+        effective: &EffectiveConfig,
+        game: &GameManifest,
+        _launch_dir: &Path,
+    ) -> Result<LaunchPlan, HandlerError> {
+        let TemplateRef::Yquake2(template) = template else {
+            return Err(HandlerError::config(
+                "yquake2 handler requires a yquake2 template",
+            ));
+        };
+        compose_yquake2(root, template, effective, game)
+    }
+}
+
+fn compose_yquake2(
+    root: &Root,
+    template: &Yquake2Template,
+    effective: &EffectiveConfig,
+    game: &GameManifest,
+) -> Result<LaunchPlan, HandlerError> {
+    if game.content.as_os_str().is_empty() {
+        return Err(HandlerError::config("content path must not be empty"));
+    }
+    let extension = resolve_extension(
+        game.engine_config("yquake2"),
+        "yquake2",
+        &game.content,
+        Some(&template.default_extension),
+    )?;
+    let Some(executable_ref) = template.executables.get(&extension) else {
+        let known = template
+            .executables
+            .keys()
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(HandlerError::config(format!(
+            "unknown yquake2 extension \"{}\"; known extensions: {}",
+            extension, known
+        )));
+    };
+    let executable = root
+        .resolve_executable(&executable_ref.to_string())
+        .map_err(|error| {
+            HandlerError::config(format!(
+                "cannot resolve yquake2 executable \"{}\": {}",
+                executable_ref, error
+            ))
+        })?;
+    let datadir = parent_of_game_dir(&game.content, "yquake2")?;
+    let video = resolve_video_settings(&template.options, effective)?;
+    let mut args = vec![
+        "-datadir".to_string(),
+        datadir.to_string_lossy().into_owned(),
+        "-cfgdir".to_string(),
+        template.cfg_dir.clone(),
+    ];
+    if let Some((width, height)) = video.resolution {
+        args.extend([
+            "+set".to_string(),
+            "r_mode".to_string(),
+            "-1".to_string(),
+            "+set".to_string(),
+            "r_customwidth".to_string(),
+            width.to_string(),
+            "+set".to_string(),
+            "r_customheight".to_string(),
+            height.to_string(),
+        ]);
+    }
+    if let Some(vsync) = video.vsync {
+        args.extend(["+set".to_string(), "r_vsync".to_string(), vsync.to_string()]);
+    }
+    if let Some(renderer) = video.renderer {
+        args.extend(["+set".to_string(), "vid_renderer".to_string(), renderer]);
+    }
+    let (env, ensure_dirs) = save_dir_launch_env(&template.save_dir);
+    Ok(LaunchPlan {
+        program: executable.exec.clone(),
+        args,
+        rom: None,
+        prefix_args: Vec::new(),
+        files: Vec::new(),
+        links: Vec::new(),
+        stdin: StdinPolicy::Inherit,
+        env,
+        ensure_dirs,
+    })
+}

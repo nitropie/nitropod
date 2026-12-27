@@ -8,6 +8,7 @@ use crate::document::{
     RETROARCH_TEMPLATE_SCHEMA_ID, SYSTEM_SCHEMA_ID,
 };
 use crate::json::{self, Json};
+use crate::yquake2::{Yquake2Template, YQUAKE2_TEMPLATE_SCHEMA_ID};
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -25,6 +26,7 @@ pub struct Root {
     pub executables: BTreeMap<(String, String), GenericExecutable>,
     pub retroarch_templates: BTreeMap<String, RetroarchTemplate>,
     pub generic_templates: BTreeMap<String, GenericTemplate>,
+    pub yquake2_templates: BTreeMap<String, Yquake2Template>,
     pub systems: BTreeMap<String, SystemIndex>,
     pub presets: BTreeMap<String, Preset>,
     pub presentations: BTreeMap<String, Presentation>,
@@ -34,6 +36,7 @@ pub struct Root {
 pub enum TemplateRef<'a> {
     Retroarch(&'a RetroarchTemplate),
     Generic(&'a GenericTemplate),
+    Yquake2(&'a Yquake2Template),
 }
 
 impl<'a> TemplateRef<'a> {
@@ -41,6 +44,7 @@ impl<'a> TemplateRef<'a> {
         match self {
             TemplateRef::Retroarch(template) => &template.id,
             TemplateRef::Generic(template) => &template.id,
+            TemplateRef::Yquake2(template) => &template.id,
         }
     }
 
@@ -48,6 +52,7 @@ impl<'a> TemplateRef<'a> {
         match self {
             TemplateRef::Retroarch(template) => &template.system,
             TemplateRef::Generic(template) => &template.system,
+            TemplateRef::Yquake2(template) => &template.system,
         }
     }
 }
@@ -55,6 +60,7 @@ impl<'a> TemplateRef<'a> {
 struct SourceLocations {
     retroarch_templates: BTreeMap<String, String>,
     generic_templates: BTreeMap<String, String>,
+    yquake2_templates: BTreeMap<String, String>,
     systems: BTreeMap<String, String>,
     presets: BTreeMap<String, String>,
     presentations: BTreeMap<String, String>,
@@ -69,6 +75,7 @@ struct ParsedDocuments {
     executables: Vec<(String, GenericExecutable)>,
     retroarch_templates: Vec<(String, RetroarchTemplate)>,
     generic_templates: Vec<(String, GenericTemplate)>,
+    yquake2_templates: Vec<(String, Yquake2Template)>,
     systems: Vec<(String, SystemIndex)>,
     presets: Vec<(String, Preset)>,
     presentations: Vec<(String, Presentation)>,
@@ -198,6 +205,18 @@ fn parse_root_document(
             })
         }
     };
+    if schema_id == YQUAKE2_TEMPLATE_SCHEMA_ID {
+        let document = Yquake2Template::parse_at(value, relative)?;
+        let id = document.id.clone();
+        return push_document(
+            &mut parsed.yquake2_templates,
+            seen.entry("template").or_default(),
+            relative.to_string(),
+            id,
+            document,
+            IdKind::Template,
+        );
+    }
     let Some(kind) = DocumentKind::from_schema_id(&schema_id) else {
         return Err(DocumentError::UnknownSchemaId {
             location: relative.to_string(),
@@ -536,6 +555,7 @@ impl Root {
             executables: Vec::new(),
             retroarch_templates: Vec::new(),
             generic_templates: Vec::new(),
+            yquake2_templates: Vec::new(),
             systems: Vec::new(),
             presets: Vec::new(),
             presentations: Vec::new(),
@@ -564,6 +584,11 @@ impl Root {
                 .collect(),
             generic_templates: parsed
                 .generic_templates
+                .iter()
+                .map(|(location, document)| (document.id.clone(), location.clone()))
+                .collect(),
+            yquake2_templates: parsed
+                .yquake2_templates
                 .iter()
                 .map(|(location, document)| (document.id.clone(), location.clone()))
                 .collect(),
@@ -632,6 +657,11 @@ impl Root {
             .into_iter()
             .map(|(_, document)| (document.id.clone(), document))
             .collect();
+        let yquake2_templates = parsed
+            .yquake2_templates
+            .into_iter()
+            .map(|(_, document)| (document.id.clone(), document))
+            .collect();
         let systems = parsed
             .systems
             .into_iter()
@@ -657,6 +687,7 @@ impl Root {
             executables,
             retroarch_templates,
             generic_templates,
+            yquake2_templates,
             systems,
             presets,
             presentations,
@@ -762,6 +793,7 @@ impl Root {
         self.validate_aliases(locations)?;
         self.validate_retroarch_templates(locations)?;
         self.validate_generic_templates(locations)?;
+        self.validate_yquake2_templates(locations)?;
         self.validate_presets(locations)?;
         self.validate_systems(locations)?;
         self.validate_presentations(locations)?;
@@ -897,6 +929,21 @@ impl Root {
                     }
                 }
             }
+        }
+        Ok(())
+    }
+
+    fn validate_yquake2_templates(&self, locations: &SourceLocations) -> Result<(), DocumentError> {
+        for (id, template) in &self.yquake2_templates {
+            let location = locations
+                .yquake2_templates
+                .get(id)
+                .cloned()
+                .unwrap_or_default();
+            for exe_ref in template.executables.values() {
+                self.require_catalog_ref(RefKind::Executable, exe_ref, &location)?;
+            }
+            self.validate_rules(&template.rules, &location)?;
         }
         Ok(())
     }
@@ -1070,8 +1117,10 @@ impl Root {
     pub fn template(&self, id: &str) -> Option<TemplateRef<'_>> {
         if let Some(template) = self.retroarch_templates.get(id) {
             Some(TemplateRef::Retroarch(template))
+        } else if let Some(template) = self.generic_templates.get(id) {
+            Some(TemplateRef::Generic(template))
         } else {
-            self.generic_templates.get(id).map(TemplateRef::Generic)
+            self.yquake2_templates.get(id).map(TemplateRef::Yquake2)
         }
     }
 

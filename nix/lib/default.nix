@@ -7,6 +7,8 @@ let
   inherit (pkgs) lib;
   helpers = import ./helpers.nix { inherit pkgs lib; };
   generic = import ./generic.nix { inherit helpers; };
+  standalone = import ./standalone.nix { inherit helpers; };
+  yquake2 = import ./yquake2.nix { inherit helpers standalone; };
   retroarch = import ./retroarch.nix { inherit helpers nitropod probe; };
   presets = import ./presets.nix { inherit helpers; };
   root = import ./root.nix { inherit helpers nitropod; };
@@ -19,6 +21,9 @@ in
     mkTool
     mkGenericExecutable
     mkGenericTemplate
+    ;
+  inherit (yquake2)
+    mkYquake2Template
     ;
   inherit (retroarch)
     mkRetroarchDistribution

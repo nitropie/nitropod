@@ -321,8 +321,59 @@ fn launch_env_exec_child() {
                 "failed execve must not mutate parent process environment"
             );
         }
+        "path_override" => {
+            let override_dir = std::env::var("TEST_PATH_DIR").expect("TEST_PATH_DIR");
+            env.insert("PATH".to_string(), override_dir);
+            let err = runtime.exec_with_env(&stub, &[], &[], None, StdinPolicy::Inherit, &env, &[]);
+            panic!("exec via overridden PATH unexpectedly returned: {}", err);
+        }
         other => panic!("unknown TEST_MODE {other}"),
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn exec_with_env_resolves_program_via_overridden_path() {
+    let dir = TempDir::new("path-override");
+    let runtime_base = dir.path().join("runtime");
+    let override_bin = dir.path().join("override-bin");
+    fs::create_dir_all(&runtime_base).expect("create runtime base");
+    fs::create_dir_all(&override_bin).expect("create override bin");
+    fs::set_permissions(&runtime_base, fs::Permissions::from_mode(0o700)).expect("chmod runtime");
+    let record = dir.path().join("record.txt");
+    let stub = override_bin.join("custom-emu-stub");
+    fs::write(
+        &stub,
+        "#!/bin/sh\necho path-override-ok > \"$STUB_RECORD\"\n",
+    )
+    .expect("write stub");
+    fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).expect("chmod stub");
+
+    let exe = std::env::current_exe().expect("current exe");
+    let output = Command::new(exe)
+        .args([
+            "--ignored",
+            "--exact",
+            "launch_env_exec_child",
+            "--nocapture",
+        ])
+        .env("TEST_MODE", "path_override")
+        .env("TEST_RUNTIME", &runtime_base)
+        .env("TEST_STUB", "custom-emu-stub")
+        .env("TEST_PATH_DIR", &override_bin)
+        .env("STUB_RECORD", &record)
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("spawn path_override child");
+    assert!(
+        output.status.success(),
+        "child stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(&record).expect("read record"),
+        "path-override-ok\n"
+    );
 }
 
 #[test]

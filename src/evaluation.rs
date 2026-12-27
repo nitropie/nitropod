@@ -662,6 +662,33 @@ fn analyze(root: &Root, system: &str, preset: &Preset) -> Result<Analysis, Evalu
             let violations = evaluate_rules(root, &template.rules, &values);
             (None, None, Some(executable), violations)
         }
+        TemplateRef::Yquake2(template) => {
+            let default_ref = template
+                .executables
+                .get(&template.default_extension)
+                .ok_or_else(|| EvaluationError::ResolvedCatalogMissing {
+                    kind: RefKind::Executable,
+                    name: template.default_extension.clone(),
+                    release: template.id.clone(),
+                })?;
+            let resolved = root
+                .resolve_executable(&default_ref.to_string())
+                .map_err(EvaluationError::Document)?;
+            let executable = ResolvedSelection {
+                reference: default_ref.to_string(),
+                name: resolved.name.clone(),
+                release: resolved.release.clone(),
+            };
+            analyze_template_options(
+                preset,
+                &template.options,
+                &mut values,
+                &mut selectable,
+                &mut problems,
+            );
+            let violations = evaluate_rules(root, &template.rules, &values);
+            (None, None, Some(executable), violations)
+        }
     };
     Ok(Analysis {
         evaluation: Evaluation {
@@ -903,7 +930,18 @@ fn analyze_generic_template(
     selectable.insert("executable".to_string());
     values.insert("executable".to_string(), executable_value);
 
-    for (name, option) in &template.options {
+    analyze_template_options(preset, &template.options, values, selectable, problems);
+    Ok(executable_selection)
+}
+
+fn analyze_template_options(
+    preset: &Preset,
+    options: &BTreeMap<String, crate::document::TemplateOption>,
+    values: &mut BTreeMap<String, SelectionValue>,
+    selectable: &mut BTreeSet<String>,
+    problems: &mut Vec<Problem>,
+) {
+    for (name, option) in options {
         let path = format!("options.{}", name);
         selectable.insert(path.clone());
         let (value, problem) = process_option_value(
@@ -923,7 +961,6 @@ fn analyze_generic_template(
         &BTreeSet::new(),
         false,
     ));
-    Ok(executable_selection)
 }
 
 pub fn evaluate(root: &Root, system: &str, preset: &Preset) -> Result<Evaluation, EvaluationError> {

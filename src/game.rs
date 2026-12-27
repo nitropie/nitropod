@@ -279,6 +279,42 @@ fn check_existing_confinement(base: &Path, target: &Path, action: &str) -> Resul
     }
 }
 
+pub(crate) fn content_directory_basename(content: &Path, label: &str) -> Result<String, String> {
+    let dir = if content.is_dir() {
+        content
+    } else {
+        content.parent().ok_or_else(|| {
+            format!(
+                "cannot determine {} extension from content path \"{}\"",
+                label,
+                content.display()
+            )
+        })?
+    };
+    let name = dir.file_name().ok_or_else(|| {
+        format!(
+            "cannot determine {} extension from content path \"{}\"",
+            label,
+            content.display()
+        )
+    })?;
+    let text = name.to_str().ok_or_else(|| {
+        format!(
+            "{} content directory name in \"{}\" is not valid UTF-8",
+            label,
+            content.display()
+        )
+    })?;
+    if text.is_empty() {
+        return Err(format!(
+            "cannot determine {} extension from content path \"{}\"",
+            label,
+            content.display()
+        ));
+    }
+    Ok(text.to_string())
+}
+
 fn parent_dir(path: &Path) -> PathBuf {
     match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),

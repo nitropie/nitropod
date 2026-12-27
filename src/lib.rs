@@ -15,6 +15,8 @@ pub mod repair;
 pub mod retroarch;
 pub mod root;
 pub mod schema;
+pub(crate) mod standalone;
+pub mod yquake2;
 
 pub use cli::{error_json, run_cli, CliError, EXIT_CONFIG};
 pub use document::{
@@ -47,6 +49,7 @@ pub use protocol::{options_document, presets_document, repair_document, validate
 pub use repair::{repair_preset, RepairResult};
 pub use retroarch::RetroarchHandler;
 pub use root::{Root, TemplateRef};
+pub use yquake2::{Yquake2Handler, Yquake2Template, YQUAKE2_TEMPLATE_SCHEMA_ID};
 
 #[cfg(test)]
 mod tests {
