@@ -2,7 +2,9 @@
 
 pub mod cli;
 pub mod document;
+pub(crate) mod engines;
 pub mod evaluation;
+pub mod game;
 pub mod generic;
 pub mod handler;
 pub mod json;
@@ -17,7 +19,7 @@ pub mod schema;
 pub use cli::{error_json, run_cli, CliError, EXIT_CONFIG};
 pub use document::{
     Action, Aliases, CatalogRef, ChoiceSet, Condition, ConfigExposure, ConfigPlacement,
-    CoreChoices, CoreMetadata, DistributionMetadata, DocumentError, DocumentKind,
+    CoreChoices, CoreFlavor, CoreMetadata, DistributionMetadata, DocumentError, DocumentKind,
     ExecutableMetadata, GenericExecutable, GenericTemplate, IdKind, OptionDef, OptionMetadata,
     OptionOrigin, Presentation, PresentationRow, Preset, PresetOrigin, RefKind, RetroarchCore,
     RetroarchDistribution, RetroarchTemplate, Rule, RuleConsequence, SelectionPath, SelectionValue,
@@ -31,6 +33,10 @@ pub use evaluation::{
     evaluate, validate_candidate, validate_preset, validate_preset_json, CandidatePreset,
     EffectiveConfig, Evaluation, EvaluationError, Fix, Problem, ProblemKind, ResolvedSelection,
     RuleViolation, ValidationReport, ValidationStatus,
+};
+pub use game::{
+    is_game_manifest, load_game_manifest, parse_game_manifest, GameError, GameManifest,
+    GAME_SCHEMA_ID,
 };
 pub use generic::GenericHandler;
 pub use handler::{handler_for, Handler, HandlerError, LaunchFile, LaunchLink, LaunchPlan};

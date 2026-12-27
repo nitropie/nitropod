@@ -21,6 +21,7 @@ pub const GENERIC_TEMPLATE_SCHEMA: &str = include_str!("../schemas/generic-templ
 pub const SYSTEM_SCHEMA: &str = include_str!("../schemas/system.schema.json");
 pub const PRESET_SCHEMA: &str = include_str!("../schemas/preset.schema.json");
 pub const PRESENTATION_SCHEMA: &str = include_str!("../schemas/presentation.schema.json");
+pub const GAME_SCHEMA: &str = include_str!("../schemas/game.schema.json");
 
 pub fn schema_text(name: &str) -> Result<&'static str, String> {
     match name {
@@ -42,6 +43,7 @@ pub fn schema_text(name: &str) -> Result<&'static str, String> {
         "system" | "nitropod.system" => Ok(SYSTEM_SCHEMA),
         "preset" | "nitropod.preset" => Ok(PRESET_SCHEMA),
         "presentation" | "nitropod.presentation" => Ok(PRESENTATION_SCHEMA),
+        "game" | "nitropod.game" => Ok(GAME_SCHEMA),
         other => Err(format!("unknown schema name \"{}\"", other)),
     }
 }
@@ -170,6 +172,15 @@ fn validate_at(schema: &Json, instance: &Json, path: &str) -> Result<(), String>
                         "{}: object has fewer than {} properties",
                         path, min_properties
                     ));
+                }
+            }
+            if let Some(property_names) = object.get("propertyNames") {
+                for key in values.keys() {
+                    validate_at(
+                        property_names,
+                        &Json::String(key.clone()),
+                        &format!("{}.<key:{}>", path, key),
+                    )?;
                 }
             }
             if let Some(required) = object.get("required").and_then(Json::as_array) {

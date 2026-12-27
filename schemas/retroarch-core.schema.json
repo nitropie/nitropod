@@ -36,6 +36,20 @@
       }
     },
     "library": { "type": "string", "minLength": 1 },
+    "engine": { "type": "string", "minLength": 1 },
+    "flavors": {
+      "type": "object",
+      "propertyNames": { "minLength": 1 },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["library"],
+        "additionalProperties": false,
+        "properties": {
+          "library": { "type": "string", "minLength": 1 },
+          "libretroDirectory": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
     "supportedExtensions": {
       "type": "array",
       "items": { "type": "string", "minLength": 1 }

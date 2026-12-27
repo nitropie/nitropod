@@ -1,8 +1,8 @@
 //! Pure mapping and merge logic for libretro core probe output.
 
 use crate::document::{
-    parse_core_option_apply, CoreMetadata, OptionDef, OptionMetadata, OptionOrigin, RetroarchCore,
-    ValueType, RETROARCH_CORE_SCHEMA_ID, SUPPORTED_DOCUMENT_VERSION,
+    parse_core_option_apply, CoreFlavor, CoreMetadata, OptionDef, OptionMetadata, OptionOrigin,
+    RetroarchCore, ValueType, RETROARCH_CORE_SCHEMA_ID, SUPPORTED_DOCUMENT_VERSION,
 };
 use crate::json::Json;
 use crate::schema;
@@ -336,6 +336,8 @@ struct MergeSpec {
     release: String,
     metadata: CoreMetadata,
     library: String,
+    engine: Option<String>,
+    flavors: Option<BTreeMap<String, CoreFlavor>>,
     supported_extensions: Vec<String>,
     add: Vec<OptionDef>,
     patch: BTreeMap<String, Json>,
@@ -533,6 +535,8 @@ fn parse_spec(spec: &Json) -> Result<MergeSpec, ProbeError> {
             "release",
             "metadata",
             "library",
+            "engine",
+            "flavors",
             "supportedExtensions",
             "add",
             "patch",
@@ -543,7 +547,9 @@ fn parse_spec(spec: &Json) -> Result<MergeSpec, ProbeError> {
     let mut synthetic = Json::object();
     synthetic.insert("schema", Json::String(RETROARCH_CORE_SCHEMA_ID.to_string()));
     synthetic.insert("version", Json::Number(SUPPORTED_DOCUMENT_VERSION));
-    for key in ["name", "release", "metadata", "library"] {
+    for key in [
+        "name", "release", "metadata", "library", "engine", "flavors",
+    ] {
         if let Some(value) = spec_object.get(key) {
             synthetic.insert(key, value.clone());
         }
@@ -570,6 +576,8 @@ fn parse_spec(spec: &Json) -> Result<MergeSpec, ProbeError> {
         release,
         metadata,
         library,
+        engine,
+        flavors,
         supported_extensions,
         options,
     } = parsed;
@@ -592,6 +600,8 @@ fn parse_spec(spec: &Json) -> Result<MergeSpec, ProbeError> {
         release,
         metadata,
         library,
+        engine,
+        flavors,
         supported_extensions,
         add: options,
         patch,
@@ -665,6 +675,8 @@ pub fn merge_core(spec: &Json, probe: &Json) -> Result<Json, ProbeError> {
         release,
         metadata,
         library,
+        engine,
+        flavors,
         supported_extensions,
         add,
         patch,
@@ -713,6 +725,8 @@ pub fn merge_core(spec: &Json, probe: &Json) -> Result<Json, ProbeError> {
         release,
         metadata,
         library,
+        engine,
+        flavors,
         supported_extensions,
         options: merged,
     };

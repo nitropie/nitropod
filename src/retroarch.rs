@@ -1,17 +1,34 @@
 //! RetroArch handler composition.
 
-use crate::document::{Action, OptionDef, RetroarchTemplate, SelectionValue, SetKeyTarget};
+use crate::document::{
+    Action, OptionDef, RetroarchCore, RetroarchTemplate, SelectionValue, SetKeyTarget,
+};
+use crate::engines::{
+    self, RetroarchSpecializationContext, RetroarchSpecializationOutput,
+    RetroarchSpecializationRegistry,
+};
 use crate::evaluation::EffectiveConfig;
+use crate::game::{confined_path, load_game_manifest, GameManifest};
 use crate::handler::{Handler, HandlerError, LaunchFile, LaunchLink, LaunchPlan};
+use crate::json::Json;
 use crate::root::{Root, TemplateRef};
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 mod config_layout;
+#[cfg(test)]
+mod specialization_tests;
 
 use config_layout::set_config_key;
+
+const RETROARCH_GAME_CONFIG_ALLOWLIST: [&str; 4] = [
+    "sort_savefiles_enable",
+    "sort_savestates_enable",
+    "sort_savefiles_by_content_enable",
+    "sort_savestates_by_content_enable",
+];
 
 pub struct RetroarchHandler;
 
@@ -24,22 +41,38 @@ impl Handler for RetroarchHandler {
         content: &Path,
         launch_dir: &Path,
     ) -> Result<LaunchPlan, HandlerError> {
+        let game =
+            load_game_manifest(content).map_err(|error| HandlerError::config(error.to_string()))?;
+        self.compose_for_game(root, template, effective, &game, launch_dir)
+    }
+
+    fn compose_for_game(
+        &self,
+        root: &Root,
+        template: TemplateRef<'_>,
+        effective: &EffectiveConfig,
+        game: &GameManifest,
+        launch_dir: &Path,
+    ) -> Result<LaunchPlan, HandlerError> {
         let TemplateRef::Retroarch(template) = template else {
             return Err(HandlerError::config(
                 "retroarch handler requires a retroarch template",
             ));
         };
-        compose_retroarch(root, template, effective, content, launch_dir)
+        let registry = engines::default_registry();
+        compose_retroarch_with_registry(root, template, effective, game, launch_dir, &registry)
     }
 }
 
-fn compose_retroarch(
+pub(crate) fn compose_retroarch_with_registry(
     root: &Root,
     template: &RetroarchTemplate,
     effective: &EffectiveConfig,
-    content: &Path,
+    game: &GameManifest,
     launch_dir: &Path,
+    registry: &RetroarchSpecializationRegistry<'_>,
 ) -> Result<LaunchPlan, HandlerError> {
+    let content = game.content.as_path();
     if content.as_os_str().is_empty() {
         return Err(HandlerError::config("content path must not be empty"));
     }
@@ -187,7 +220,8 @@ fn compose_retroarch(
                     &launch_dir.join("system"),
                     &slot.link_name,
                     "system file link",
-                )?;
+                )
+                .map_err(HandlerError::config)?;
                 if links.iter().any(|link| link.path == link_path) {
                     return Err(HandlerError::config(format!(
                         "system file link \"{}\" collides with another launch path",
@@ -215,7 +249,19 @@ fn compose_retroarch(
             }
         }
     }
-    if !links.is_empty() {
+    let specialization = apply_specialization(registry, core, game, launch_dir)?;
+    for (key, value) in &specialization.retroarch_keys {
+        set_config_key(&mut retroarch_config, key, value, post_include_keys)?;
+    }
+    if let Some(libretro_directory) = &specialization.libretro_directory_override {
+        set_config_key(
+            &mut retroarch_config,
+            "libretro_directory",
+            libretro_directory,
+            post_include_keys,
+        )?;
+    }
+    if !links.is_empty() || specialization.ensure_system_directory {
         let system_directory = launch_dir.join("system");
         set_config_key(
             &mut retroarch_config,
@@ -230,6 +276,7 @@ fn compose_retroarch(
         &core_options_path.to_string_lossy(),
         post_include_keys,
     )?;
+    apply_retroarch_game_config(&game.engines, &mut retroarch_config, post_include_keys)?;
 
     let mut files = vec![
         LaunchFile {
@@ -244,31 +291,25 @@ fn compose_retroarch(
         },
     ];
     for link in action_links {
-        if links.iter().any(|existing| existing.path == link.path)
-            || files.iter().any(|file| file.path == link.path)
-        {
-            return Err(HandlerError::config(format!(
-                "content link \"{}\" collides with another launch path",
-                link.path.display()
-            )));
-        }
-        links.push(link);
+        push_unique_link(&mut links, &files, link, "content link")?;
+    }
+    for link in specialization.links {
+        push_unique_link(&mut links, &files, link, "specialization link")?;
     }
     for file in action_files {
-        if files.iter().any(|existing| existing.path == file.path)
-            || links.iter().any(|link| link.path == file.path)
-        {
-            return Err(HandlerError::config(format!(
-                "written file \"{}\" collides with another launch path",
-                file.path.display()
-            )));
-        }
-        files.push(file);
+        push_unique_file(&mut files, &links, file, "written file")?;
+    }
+    for file in specialization.files {
+        push_unique_file(&mut files, &links, file, "specialization file")?;
     }
 
+    let library = specialization
+        .library_override
+        .as_deref()
+        .unwrap_or(&core.library);
     let mut args = vec![
         "-L".to_string(),
-        core.library.clone(),
+        library.to_string(),
         "--config".to_string(),
         retroarch_config_path.to_string_lossy().into_owned(),
     ];
@@ -329,7 +370,8 @@ fn apply_action(
             extra_args.extend(args.iter().cloned());
         }
         Action::LinkContent { name } => {
-            let path = confined_path(launch_dir, name, "linkContent")?;
+            let path =
+                confined_path(launch_dir, name, "linkContent").map_err(HandlerError::config)?;
             let source = resolve_content_source(content)?;
             action_links.push(LaunchLink {
                 path,
@@ -337,7 +379,8 @@ fn apply_action(
             });
         }
         Action::WriteFile { name, template } => {
-            let path = confined_path(launch_dir, name, "writeFile")?;
+            let path =
+                confined_path(launch_dir, name, "writeFile").map_err(HandlerError::config)?;
             action_files.push(LaunchFile {
                 path,
                 content: template.as_bytes().to_vec(),
@@ -375,44 +418,113 @@ fn resolve_content_source(content: &Path) -> Result<PathBuf, HandlerError> {
         })
 }
 
-fn confined_path(base: &Path, name: &str, action: &str) -> Result<PathBuf, HandlerError> {
-    if name.is_empty() || name.ends_with('/') || name.ends_with('\\') {
-        return Err(HandlerError::config(format!(
-            "{} path \"{}\" is invalid",
-            action, name
-        )));
-    }
-    let relative = Path::new(name);
-    if relative.is_absolute() {
-        return Err(HandlerError::config(format!(
-            "{} path \"{}\" must stay inside the launch directory",
-            action, name
-        )));
-    }
-    let mut path = base.to_path_buf();
-    let mut depth = 0usize;
-    for component in relative.components() {
-        match component {
-            Component::Normal(part) => {
-                path.push(part);
-                depth += 1;
-            }
-            Component::CurDir
-            | Component::ParentDir
-            | Component::RootDir
-            | Component::Prefix(_) => {
-                return Err(HandlerError::config(format!(
-                    "{} path \"{}\" must stay inside the launch directory",
-                    action, name
-                )));
-            }
+fn apply_specialization(
+    registry: &RetroarchSpecializationRegistry<'_>,
+    core: &RetroarchCore,
+    game: &GameManifest,
+    launch_dir: &Path,
+) -> Result<RetroarchSpecializationOutput, HandlerError> {
+    let engine_id = core.engine.as_deref().unwrap_or(core.name.as_str());
+    let mut output = RetroarchSpecializationOutput::default();
+    let Some(specialization) = registry.get(engine_id) else {
+        return Ok(output);
+    };
+    let empty = Json::object();
+    let engine_config = game.engine_config(engine_id).unwrap_or(&empty);
+    let ctx = RetroarchSpecializationContext {
+        core,
+        content: &game.content,
+        manifest_dir: &game.manifest_dir,
+        engine_config,
+        launch_dir,
+    };
+    specialization.apply(&ctx, &mut output)?;
+    Ok(output)
+}
+
+fn apply_retroarch_game_config(
+    engines: &BTreeMap<String, Json>,
+    retroarch_config: &mut String,
+    post_include_keys: Option<&[String]>,
+) -> Result<(), HandlerError> {
+    let Some(retroarch_section) = engines.get("retroarch") else {
+        return Ok(());
+    };
+    let section_object = retroarch_section
+        .as_object()
+        .ok_or_else(|| HandlerError::config("engines.retroarch must be a JSON object"))?;
+    for key in section_object.keys() {
+        if key != "config" {
+            return Err(HandlerError::config(format!(
+                "engines.retroarch has unknown field \"{}\"",
+                key
+            )));
         }
     }
-    if depth == 0 {
+    let Some(config_value) = section_object.get("config") else {
+        return Ok(());
+    };
+    let config_object = config_value
+        .as_object()
+        .ok_or_else(|| HandlerError::config("engines.retroarch.config must be a JSON object"))?;
+    for (key, value) in config_object {
+        if !RETROARCH_GAME_CONFIG_ALLOWLIST.contains(&key.as_str()) {
+            return Err(HandlerError::config(format!(
+                "engines.retroarch.config key \"{}\" is not allowed",
+                key
+            )));
+        }
+        let text = value.as_str().ok_or_else(|| {
+            HandlerError::config(format!(
+                "engines.retroarch.config.{} must be \"true\" or \"false\"",
+                key
+            ))
+        })?;
+        if text != "true" && text != "false" {
+            return Err(HandlerError::config(format!(
+                "engines.retroarch.config.{} must be \"true\" or \"false\", got \"{}\"",
+                key, text
+            )));
+        }
+        set_config_key(retroarch_config, key, text, post_include_keys)?;
+    }
+    Ok(())
+}
+
+fn push_unique_link(
+    links: &mut Vec<LaunchLink>,
+    files: &[LaunchFile],
+    link: LaunchLink,
+    label: &str,
+) -> Result<(), HandlerError> {
+    if links.iter().any(|existing| existing.path == link.path)
+        || files.iter().any(|file| file.path == link.path)
+    {
         return Err(HandlerError::config(format!(
-            "{} path \"{}\" is invalid",
-            action, name
+            "{} \"{}\" collides with another launch path",
+            label,
+            link.path.display()
         )));
     }
-    Ok(path)
+    links.push(link);
+    Ok(())
+}
+
+fn push_unique_file(
+    files: &mut Vec<LaunchFile>,
+    links: &[LaunchLink],
+    file: LaunchFile,
+    label: &str,
+) -> Result<(), HandlerError> {
+    if files.iter().any(|existing| existing.path == file.path)
+        || links.iter().any(|link| link.path == file.path)
+    {
+        return Err(HandlerError::config(format!(
+            "{} \"{}\" collides with another launch path",
+            label,
+            file.path.display()
+        )));
+    }
+    files.push(file);
+    Ok(())
 }

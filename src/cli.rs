@@ -3,6 +3,7 @@
 use crate::evaluation::{
     evaluate, validate_candidate, CandidatePreset, EvaluationError, Problem, ValidationStatus,
 };
+use crate::game;
 use crate::handler::{handler_for, HandlerError};
 use crate::json::Json;
 use crate::launch::{LaunchError, LaunchRuntime};
@@ -487,16 +488,13 @@ fn execute<W: Write, E: Write>(
                     ),
                 )
             })?;
+            let game = game::load_game_manifest(&run.rom).map_err(|error| {
+                CliError::new(error.code(), error.to_string()).with_path(error.path())
+            })?;
             let handler = handler_for(template);
             let runtime = LaunchRuntime::create().map_err(launch_error)?;
             let plan = handler
-                .compose(
-                    &root,
-                    template,
-                    &evaluation.config,
-                    &run.rom,
-                    runtime.path(),
-                )
+                .compose_for_game(&root, template, &evaluation.config, &game, runtime.path())
                 .map_err(handler_error)?;
             for file in &plan.files {
                 runtime

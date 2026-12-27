@@ -426,6 +426,30 @@ let
     probe = true;
   };
 
+  engineFlavorsCore = mkRetroarchCore {
+    name = "flavors-fixture";
+    release = "1.0";
+    metadata = {
+      displayName = "Flavors Fixture Core";
+    };
+    library = "${fceummLibrary}";
+    engine = "vitaquake2";
+    flavors = {
+      baseq2 = {
+        library = "${fceummLibrary}";
+      };
+      xatrix = {
+        library = "${nestopiaLibrary}";
+        libretroDirectory = "/opt/cores/xatrix";
+      };
+    };
+    supportedExtensions = [
+      "pak"
+      "game"
+    ];
+    optionDefs = [ ];
+  };
+
   probedTemplateArgs = {
     id = "test-probed";
     system = "test";
@@ -1766,6 +1790,41 @@ let
       };
     }
     {
+      name = "empty engine";
+      args = {
+        engine = "";
+      };
+    }
+    {
+      name = "empty flavor key";
+      args = {
+        flavors = {
+          "" = {
+            library = "${fceummLibrary}";
+          };
+        };
+      };
+    }
+    {
+      name = "flavor missing library";
+      args = {
+        flavors = {
+          baseq2 = { };
+        };
+      };
+    }
+    {
+      name = "flavor unknown key";
+      args = {
+        flavors = {
+          baseq2 = {
+            library = "${fceummLibrary}";
+            extra = true;
+          };
+        };
+      };
+    }
+    {
       name = "patch apply value outside type";
       args = {
         probe = true;
@@ -1890,6 +1949,13 @@ let
   probedShapeAssertion =
     let
       missingDocument = !(probedCore ? document);
+      engineAbsentWhenUnset = !(fceumm.document ? engine) && !(fceumm.document ? flavors);
+      engineFlavorsOk =
+        engineFlavorsCore.document.engine == "vitaquake2"
+        && engineFlavorsCore.document.flavors.baseq2.library == "${fceummLibrary}"
+        && !(engineFlavorsCore.document.flavors.baseq2 ? libretroDirectory)
+        && engineFlavorsCore.document.flavors.xatrix.library == "${nestopiaLibrary}"
+        && engineFlavorsCore.document.flavors.xatrix.libretroDirectory == "/opt/cores/xatrix";
       invalidRef = builtins.tryEval (probedCore.optionRef "bad.key");
       emptyRef = builtins.tryEval (probedCore.optionRef "");
       manualMissingRef = builtins.tryEval (fceumm.optionRef "missing");
@@ -1897,6 +1963,10 @@ let
     in
     if !missingDocument then
       throw "nitropod-lib-check: probed core unexpectedly exposes document"
+    else if !engineAbsentWhenUnset then
+      throw "nitropod-lib-check: core unexpectedly emitted engine or flavors when unset"
+    else if !engineFlavorsOk then
+      throw "nitropod-lib-check: core engine/flavors serialization mismatch"
     else if invalidRef.success || emptyRef.success then
       throw "nitropod-lib-check: probed optionRef accepted a dot or empty key"
     else if manualMissingRef.success then

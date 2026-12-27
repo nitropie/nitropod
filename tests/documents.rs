@@ -8,11 +8,11 @@ mod support_json;
 use nitropod::json::{parse, Json};
 use nitropod::schema;
 use nitropod::{
-    Action, CatalogRef, Condition, ConfigPlacement, DocumentError, DocumentKind, GenericTemplate,
-    IdKind, OptionOrigin, Preset, PresetOrigin, RefKind, RetroarchDistribution, RetroarchTemplate,
-    Root, RuleConsequence, SelectionValue, StdinPolicy, TemplateRef, ValueType,
-    GENERIC_TEMPLATE_SCHEMA_ID, PRESET_SCHEMA_ID, RETROARCH_DISTRIBUTION_SCHEMA_ID,
-    RETROARCH_TEMPLATE_SCHEMA_ID,
+    Action, CatalogRef, Condition, ConfigPlacement, CoreFlavor, DocumentError, DocumentKind,
+    GenericTemplate, IdKind, OptionOrigin, Preset, PresetOrigin, RefKind, RetroarchCore,
+    RetroarchDistribution, RetroarchTemplate, Root, RuleConsequence, SelectionValue, StdinPolicy,
+    TemplateRef, ValueType, GENERIC_TEMPLATE_SCHEMA_ID, PRESET_SCHEMA_ID, RETROARCH_CORE_SCHEMA_ID,
+    RETROARCH_DISTRIBUTION_SCHEMA_ID, RETROARCH_TEMPLATE_SCHEMA_ID,
 };
 
 use std::collections::BTreeSet;
@@ -1652,4 +1652,144 @@ fn retroarch_template_launch_stdin_schema_and_parser_agree() {
     );
     assert!(schema::validate_schema(GENERIC_TEMPLATE_SCHEMA_ID, &generic_with_launch).is_err());
     assert!(GenericTemplate::from_json(&generic_with_launch).is_err());
+}
+
+#[test]
+fn retroarch_core_engine_and_flavors_schema_round_trip_and_merge() {
+    let original = fixture_json("catalog/retroarch/cores/fceumm-fb919fb.json");
+    let base = RetroarchCore::from_json(&original).expect("existing core fixture parses");
+    assert_eq!(base.engine, None);
+    assert_eq!(base.flavors, None);
+    assert_eq!(base.to_json().get("engine"), None);
+    assert_eq!(base.to_json().get("flavors"), None);
+    assert_eq!(base.to_json(), original);
+
+    let mut engine_only = original.clone();
+    engine_only.insert("engine", Json::String("prboom".to_string()));
+    schema::validate_schema(RETROARCH_CORE_SCHEMA_ID, &engine_only).expect("engine only valid");
+    let parsed_engine = RetroarchCore::from_json(&engine_only).expect("parse engine only");
+    assert_eq!(parsed_engine.engine.as_deref(), Some("prboom"));
+    assert_eq!(parsed_engine.flavors, None);
+    assert_eq!(parsed_engine.to_json(), engine_only);
+
+    let mut full = original.clone();
+    full.insert("engine", Json::String("vitaquake2".to_string()));
+    full.insert(
+        "flavors",
+        parse(
+            r#"{
+              "baseq2": {"library": "/opt/cores/vitaquake2_libretro.so"},
+              "xatrix": {"library": "/opt/cores/xatrix/vitaquake2-xatrix_libretro.so", "libretroDirectory": "/opt/cores/xatrix"}
+            }"#,
+        )
+        .expect("flavors json"),
+    );
+    schema::validate_schema(RETROARCH_CORE_SCHEMA_ID, &full).expect("full core valid");
+    let parsed_full = RetroarchCore::from_json(&full).expect("parse full core");
+    assert_eq!(parsed_full.engine.as_deref(), Some("vitaquake2"));
+    let flavors = parsed_full.flavors.as_ref().expect("flavors present");
+    assert_eq!(flavors.len(), 2);
+    assert_eq!(
+        flavors.get("baseq2"),
+        Some(&CoreFlavor {
+            library: "/opt/cores/vitaquake2_libretro.so".to_string(),
+            libretro_directory: None,
+        })
+    );
+    assert_eq!(
+        flavors.get("xatrix"),
+        Some(&CoreFlavor {
+            library: "/opt/cores/xatrix/vitaquake2-xatrix_libretro.so".to_string(),
+            libretro_directory: Some("/opt/cores/xatrix".to_string()),
+        })
+    );
+    assert_eq!(parsed_full.to_json(), full);
+
+    let mut flavors_only = original.clone();
+    flavors_only.insert(
+        "flavors",
+        parse(r#"{"baseq2": {"library": "/opt/cores/vitaquake2_libretro.so"}}"#)
+            .expect("flavors json"),
+    );
+    schema::validate_schema(RETROARCH_CORE_SCHEMA_ID, &flavors_only).expect("flavors only valid");
+    assert_eq!(
+        RetroarchCore::from_json(&flavors_only)
+            .expect("parse flavors only")
+            .to_json(),
+        flavors_only
+    );
+
+    let invalid_engine = [Json::String(String::new()), Json::Number(1), Json::Null];
+    for value in invalid_engine {
+        let mut doc = original.clone();
+        doc.insert("engine", value);
+        assert!(schema::validate_schema(RETROARCH_CORE_SCHEMA_ID, &doc).is_err());
+        assert_eq!(
+            RetroarchCore::from_json(&doc)
+                .expect_err("bad engine")
+                .code(),
+            "invalid_document"
+        );
+    }
+
+    let invalid_flavors = [
+        r#"[]"#,
+        r#""bad""#,
+        r#"{"": {"library": "/opt/a.so"}}"#,
+        r#"{"baseq2": {}}"#,
+        r#"{"baseq2": {"library": ""}}"#,
+        r#"{"baseq2": {"library": "/opt/a.so", "libretroDirectory": ""}}"#,
+        r#"{"baseq2": {"library": "/opt/a.so", "extra": true}}"#,
+        r#"{"baseq2": "not-an-object"}"#,
+    ];
+    for text in invalid_flavors {
+        let mut doc = original.clone();
+        doc.insert("flavors", parse(text).expect("json"));
+        assert!(
+            schema::validate_schema(RETROARCH_CORE_SCHEMA_ID, &doc).is_err(),
+            "schema accepted flavors {}",
+            text
+        );
+        assert_eq!(
+            RetroarchCore::from_json(&doc)
+                .expect_err("bad flavors")
+                .code(),
+            "invalid_document",
+            "flavors: {}",
+            text
+        );
+    }
+
+    let spec = parse(
+        r#"{
+          "name": "vitaquake2",
+          "release": "1.0",
+          "metadata": {"displayName": "VitaQuake II"},
+          "library": "/opt/cores/vitaquake2_libretro.so",
+          "engine": "vitaquake2",
+          "flavors": {
+            "baseq2": {"library": "/opt/cores/vitaquake2_libretro.so"},
+            "rogue": {"library": "/opt/cores/rogue/vitaquake2-rogue_libretro.so", "libretroDirectory": "/opt/cores/rogue"}
+          },
+          "supportedExtensions": ["pak", "game"]
+        }"#,
+    )
+    .expect("spec json");
+    let probe = parse(
+        r#"{
+          "schema": "nitropod.retroarch.core-probe",
+          "version": 1,
+          "callback": "none",
+          "phase": "none",
+          "categories": [],
+          "options": []
+        }"#,
+    )
+    .expect("probe json");
+    let merged = nitropod::merge_core(&spec, &probe).expect("merge preserves engine/flavors");
+    assert_eq!(
+        merged.get("engine"),
+        Some(&Json::String("vitaquake2".to_string()))
+    );
+    assert_eq!(merged.get("flavors"), spec.get("flavors"));
 }

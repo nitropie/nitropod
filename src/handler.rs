@@ -2,6 +2,7 @@
 
 use crate::document::StdinPolicy;
 use crate::evaluation::EffectiveConfig;
+use crate::game::GameManifest;
 use crate::root::{Root, TemplateRef};
 
 use std::fmt;
@@ -79,6 +80,17 @@ pub trait Handler {
         content: &Path,
         launch_dir: &Path,
     ) -> Result<LaunchPlan, HandlerError>;
+
+    fn compose_for_game(
+        &self,
+        root: &Root,
+        template: TemplateRef<'_>,
+        effective: &EffectiveConfig,
+        game: &GameManifest,
+        launch_dir: &Path,
+    ) -> Result<LaunchPlan, HandlerError> {
+        self.compose(root, template, effective, &game.content, launch_dir)
+    }
 }
 
 pub fn handler_for(template: TemplateRef<'_>) -> &'static dyn Handler {

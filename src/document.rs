@@ -1071,11 +1071,68 @@ impl CoreMetadata {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CoreFlavor {
+    pub library: String,
+    pub libretro_directory: Option<String>,
+}
+
+impl CoreFlavor {
+    pub(crate) fn to_json(&self) -> Json {
+        let mut object = Json::object();
+        object.insert("library", Json::String(self.library.clone()));
+        if let Some(libretro_directory) = &self.libretro_directory {
+            object.insert(
+                "libretroDirectory",
+                Json::String(libretro_directory.clone()),
+            );
+        }
+        object
+    }
+}
+
+fn parse_core_flavors(
+    value: &Json,
+    schema_id: &str,
+    location: &str,
+) -> Result<BTreeMap<String, CoreFlavor>, DocumentError> {
+    let object = object_value(value, "flavors", schema_id, location)?;
+    let mut flavors = BTreeMap::new();
+    for (flavor_id, flavor_value) in object {
+        if flavor_id.is_empty() {
+            return Err(invalid(
+                location,
+                schema_id,
+                "flavors key must not be empty",
+            ));
+        }
+        let flavor_object = object_value(
+            flavor_value,
+            &format!("flavors.{}", flavor_id),
+            schema_id,
+            location,
+        )?;
+        let library = string_field(flavor_object, "library", schema_id, location)?.to_string();
+        let libretro_directory =
+            optional_string_field(flavor_object, "libretroDirectory", schema_id, location)?;
+        flavors.insert(
+            flavor_id.clone(),
+            CoreFlavor {
+                library,
+                libretro_directory,
+            },
+        );
+    }
+    Ok(flavors)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RetroarchCore {
     pub name: String,
     pub release: String,
     pub metadata: CoreMetadata,
     pub library: String,
+    pub engine: Option<String>,
+    pub flavors: Option<BTreeMap<String, CoreFlavor>>,
     pub supported_extensions: Vec<String>,
     pub options: Vec<OptionDef>,
 }
@@ -1126,6 +1183,11 @@ impl RetroarchCore {
             )?,
         };
         let library = string_field(object, "library", schema_id, location)?.to_string();
+        let engine = optional_string_field(object, "engine", schema_id, location)?;
+        let flavors = match object.get("flavors") {
+            None => None,
+            Some(value) => Some(parse_core_flavors(value, schema_id, location)?),
+        };
         let supported_extensions = match object.get("supportedExtensions") {
             None => Vec::new(),
             Some(value) => string_array(value, "supportedExtensions", schema_id, location)?,
@@ -1145,6 +1207,8 @@ impl RetroarchCore {
             release,
             metadata,
             library,
+            engine,
+            flavors,
             supported_extensions,
             options,
         })
@@ -1158,6 +1222,16 @@ impl RetroarchCore {
         object.insert("release", Json::String(self.release.clone()));
         object.insert("metadata", self.metadata.to_json());
         object.insert("library", Json::String(self.library.clone()));
+        if let Some(engine) = &self.engine {
+            object.insert("engine", Json::String(engine.clone()));
+        }
+        if let Some(flavors) = &self.flavors {
+            let mut flavors_object = Json::object();
+            for (flavor_id, flavor) in flavors {
+                flavors_object.insert(flavor_id.clone(), flavor.to_json());
+            }
+            object.insert("flavors", flavors_object);
+        }
         object.insert(
             "supportedExtensions",
             Json::Array(

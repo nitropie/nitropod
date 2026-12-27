@@ -693,6 +693,41 @@ let
       }
     );
 
+  normalizeCoreFlavors =
+    context: value:
+    let
+      object = requireAttrs context value;
+      names = builtins.attrNames object;
+      entries = map (
+        rawKey:
+        let
+          key = requireNonEmptyString "${context} key" rawKey;
+          flavorContext = "${context}.${key}";
+          flavor = ensureKeys flavorContext [ "library" "libretroDirectory" ] (
+            requireAttrs flavorContext object.${rawKey}
+          );
+          library = requirePathString "${flavorContext}.library" (
+            flavor.library or (fail "${flavorContext} is missing library")
+          );
+          libretroDirectory =
+            if flavor ? libretroDirectory then
+              requirePathString "${flavorContext}.libretroDirectory" flavor.libretroDirectory
+            else
+              null;
+        in
+        {
+          name = key;
+          value = {
+            inherit library;
+          }
+          // optionalAttrs (libretroDirectory != null) {
+            inherit libretroDirectory;
+          };
+        }
+      ) names;
+    in
+    builtins.listToAttrs entries;
+
   normalizeCoreBase =
     {
       context,
@@ -700,6 +735,8 @@ let
       release,
       metadata,
       library,
+      engine,
+      flavors,
       supportedExtensions,
       aliases,
     }:
@@ -708,6 +745,8 @@ let
       release' = requireRefComponent "${context}.release" release;
       metadata' = normalizeCoreMetadata "${context}.metadata" metadata;
       library' = requirePathString "${context}.library" library;
+      engine' = if engine == null then null else requireNonEmptyString "${context}.engine" engine;
+      flavors' = if flavors == null then null else normalizeCoreFlavors "${context}.flavors" flavors;
       supportedExtensions' = map (
         extension: requireNonEmptyString "${context}.supportedExtensions entry" extension
       ) (requireList "${context}.supportedExtensions" supportedExtensions);
@@ -727,6 +766,8 @@ let
         release'
         metadata'
         library'
+        engine'
+        flavors'
         supportedExtensions'
         aliases'
         aliasesTable
@@ -757,7 +798,9 @@ let
         library = base.library';
         supportedExtensions = base.supportedExtensions';
         options = options;
-      };
+      }
+      // optionalAttrs (base.engine' != null) { engine = base.engine'; }
+      // optionalAttrs (base.flavors' != null) { flavors = base.flavors'; };
       file = writeJson "nitropod-retroarch-core-${base.name'}-${base.release'}.json" document;
     in
     builtins.deepSeq base.aliases' (
@@ -790,7 +833,9 @@ let
         supportedExtensions = base.supportedExtensions';
         add = addOptions;
         patch = patchOptions;
-      };
+      }
+      // optionalAttrs (base.engine' != null) { engine = base.engine'; }
+      // optionalAttrs (base.flavors' != null) { flavors = base.flavors'; };
       specFile = writeJson "nitropod-retroarch-core-${base.name'}-${base.release'}-spec.json" spec;
       probeBinary = "${probe}/bin/nitropod-libretro-probe";
       nitropodBinary = "${nitropod}/bin/nitropod";
@@ -823,6 +868,8 @@ let
           release'
           metadata'
           library'
+          engine'
+          flavors'
           supportedExtensions'
           aliases'
           ;
@@ -869,6 +916,8 @@ in
       release,
       metadata,
       library,
+      engine ? null,
+      flavors ? null,
       supportedExtensions ? [ ],
       optionDefs ? null,
       probe ? false,
@@ -902,6 +951,8 @@ in
           release
           metadata
           library
+          engine
+          flavors
           supportedExtensions
           aliases
           ;

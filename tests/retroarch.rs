@@ -1885,3 +1885,217 @@ fn compose_absent_placement_appends_after_include() {
     );
     assert_eq!(actual, expected);
 }
+
+#[test]
+fn run_game_manifest_applies_allowlisted_retroarch_config_and_resolves_content() {
+    let scratch = TempRoot::from_fixture("retroarch-game-allowlist");
+    configure_distribution(&scratch);
+    configure_placement(
+        &scratch,
+        concat!(
+            "# base retroarch configuration\n",
+            "video_threaded = \"false\"\n",
+            "video_vsync = \"true\"\n",
+            "core_options_path = \"/stale/core_options.cfg\"\n",
+            "sort_savefiles_by_content_enable = \"false\"\n",
+            "#include \"~/config/retroarch/retroarch.cfg\"\n",
+        ),
+        Some(&["sort_savefiles_by_content_enable"]),
+    );
+    let game_dir = scratch.path().join("media/SIGIL.game");
+    fs::create_dir_all(&game_dir).expect("create game dir");
+    let rom = game_dir.join("doom1.wad");
+    fs::write(&rom, b"wad-bytes").expect("write rom");
+    let manifest = game_dir.join("SIGIL.GAME");
+    fs::write(
+        &manifest,
+        r#"{
+          "schema": "nitropod.game",
+          "version": 1,
+          "content": "doom1.wad",
+          "engines": {
+            "retroarch": {
+              "config": {
+                "sort_savefiles_enable": "false",
+                "sort_savestates_enable": "true",
+                "sort_savefiles_by_content_enable": "true",
+                "sort_savestates_by_content_enable": "false"
+              }
+            }
+          }
+        }"#,
+    )
+    .expect("write manifest");
+
+    let config = scratch
+        .path()
+        .join("presets/nes/0f1e2d3c-4b5a-5c6d-8e7f-000000000001.json");
+    let record = scratch.path().join("recorded-game-allowlist");
+    let output = run_binary(
+        &scratch,
+        scratch.path(),
+        "nes",
+        &config,
+        &manifest,
+        &record,
+        "0",
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let arguments = recorded_arguments(&record);
+    assert_eq!(
+        arguments.last().map(String::as_str),
+        Some(rom.to_string_lossy().as_ref())
+    );
+    let launch_dir = launch_dir_from_arguments(&arguments);
+    let rendered = fs::read_to_string(launch_dir.join("retroarch.cfg")).expect("retroarch cfg");
+    let include_pos = rendered
+        .find("#include \"~/config/retroarch/retroarch.cfg\"")
+        .expect("include line");
+    let post_pos = rendered
+        .find("sort_savefiles_by_content_enable = \"true\"")
+        .expect("post-include allowlisted key");
+    assert!(
+        post_pos > include_pos,
+        "postIncludeKeys entry must stay after #include:\n{}",
+        rendered
+    );
+    assert!(
+        !rendered.contains("sort_savefiles_by_content_enable = \"false\""),
+        "old base value should be replaced:\n{}",
+        rendered
+    );
+    for (key, value) in [
+        ("sort_savefiles_enable", "false"),
+        ("sort_savestates_enable", "true"),
+        ("sort_savestates_by_content_enable", "false"),
+    ] {
+        let needle = format!("{key} = \"{value}\"");
+        let pos = rendered
+            .find(&needle)
+            .unwrap_or_else(|| panic!("missing {} in:\n{}", needle, rendered));
+        assert!(
+            pos < include_pos,
+            "non-postIncludeKeys entry {} must stay before #include:\n{}",
+            needle,
+            rendered
+        );
+    }
+
+    let omitted_manifest = game_dir.join("dir.game");
+    fs::write(
+        &omitted_manifest,
+        r#"{"schema":"nitropod.game","version":1}"#,
+    )
+    .expect("write omitted manifest");
+    let omitted_record = scratch.path().join("recorded-game-omitted");
+    let omitted_output = run_binary(
+        &scratch,
+        scratch.path(),
+        "nes",
+        &config,
+        &omitted_manifest,
+        &omitted_record,
+        "0",
+    );
+    assert_eq!(
+        omitted_output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&omitted_output.stderr)
+    );
+    let omitted_args = recorded_arguments(&omitted_record);
+    assert_eq!(
+        omitted_args.last().map(String::as_str),
+        Some(game_dir.to_string_lossy().as_ref())
+    );
+}
+
+#[test]
+fn run_game_manifest_rejects_unsafe_or_invalid_retroarch_config_with_exit_78() {
+    let scratch = TempRoot::from_fixture("retroarch-game-reject");
+    configure_distribution(&scratch);
+    let game_dir = scratch.path().join("media/bad.game");
+    fs::create_dir_all(&game_dir).expect("create game dir");
+    fs::write(game_dir.join("game.nes"), b"rom").expect("write rom");
+    let config = scratch
+        .path()
+        .join("presets/nes/0f1e2d3c-4b5a-5c6d-8e7f-000000000001.json");
+
+    let cases = [
+        (
+            "libretro_directory",
+            r#"{"schema":"nitropod.game","version":1,"content":"game.nes","engines":{"retroarch":{"config":{"libretro_directory":"/tmp/evil"}}}}"#,
+        ),
+        (
+            "unsafe_key_with_bool_string",
+            r#"{"schema":"nitropod.game","version":1,"content":"game.nes","engines":{"retroarch":{"config":{"libretro_directory":"true"}}}}"#,
+        ),
+        (
+            "system_directory",
+            r#"{"schema":"nitropod.game","version":1,"content":"game.nes","engines":{"retroarch":{"config":{"system_directory":"/tmp/evil"}}}}"#,
+        ),
+        (
+            "arbitrary_key",
+            r#"{"schema":"nitropod.game","version":1,"content":"game.nes","engines":{"retroarch":{"config":{"video_driver":"null"}}}}"#,
+        ),
+        (
+            "bool_value",
+            r#"{"schema":"nitropod.game","version":1,"content":"game.nes","engines":{"retroarch":{"config":{"sort_savefiles_enable":true}}}}"#,
+        ),
+        (
+            "invalid_string_value",
+            r#"{"schema":"nitropod.game","version":1,"content":"game.nes","engines":{"retroarch":{"config":{"sort_savefiles_enable":"yes"}}}}"#,
+        ),
+        (
+            "uppercase_value",
+            r#"{"schema":"nitropod.game","version":1,"content":"game.nes","engines":{"retroarch":{"config":{"sort_savestates_enable":"TRUE"}}}}"#,
+        ),
+        (
+            "unknown_retroarch_field",
+            r#"{"schema":"nitropod.game","version":1,"content":"game.nes","engines":{"retroarch":{"extra":{}}}}"#,
+        ),
+        (
+            "non_object_config",
+            r#"{"schema":"nitropod.game","version":1,"content":"game.nes","engines":{"retroarch":{"config":[]}}}"#,
+        ),
+        (
+            "traversal_content",
+            r#"{"schema":"nitropod.game","version":1,"content":"../escape.nes"}"#,
+        ),
+    ];
+
+    for (label, body) in cases {
+        let manifest = game_dir.join(format!("{label}.game"));
+        fs::write(&manifest, body).expect("write bad manifest");
+        let record = scratch.path().join(format!("recorded-{label}"));
+        let output = run_binary(
+            &scratch,
+            scratch.path(),
+            "nes",
+            &config,
+            &manifest,
+            &record,
+            "0",
+        );
+        assert_eq!(
+            output.status.code(),
+            Some(78),
+            "case {} stderr: {}",
+            label,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let error = assert_error_document(output);
+        assert_eq!(
+            error.get("code").and_then(Json::as_str),
+            Some("config_error"),
+            "case {}",
+            label
+        );
+        assert!(!record.exists(), "stub must not run for {}", label);
+    }
+}
