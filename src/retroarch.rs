@@ -1,7 +1,8 @@
 //! RetroArch handler composition.
 
 use crate::document::{
-    Action, OptionDef, RetroarchCore, RetroarchTemplate, SelectionValue, SetKeyTarget,
+    Action, OptionDef, RetroarchCore, RetroarchDistribution, RetroarchTemplate, SelectionValue,
+    SetKeyTarget,
 };
 use crate::engines::{
     self, RetroarchSpecializationContext, RetroarchSpecializationOutput,
@@ -116,6 +117,74 @@ pub(crate) fn compose_retroarch_with_registry(
         .as_ref()
         .map(|placement| placement.post_include_keys.as_slice());
     let mut core_options_config = String::new();
+    apply_configured_keys(
+        template,
+        distribution,
+        core,
+        effective,
+        &mut retroarch_config,
+        &mut core_options_config,
+        post_include_keys,
+    )?;
+
+    let mut content_argument = content.to_string_lossy().into_owned();
+    let mut extra_args = Vec::new();
+    let mut action_files = Vec::new();
+    let mut action_links = Vec::new();
+    apply_definition_actions(
+        distribution,
+        core,
+        effective,
+        launch_dir,
+        content,
+        &mut content_argument,
+        &mut extra_args,
+        &mut retroarch_config,
+        &mut core_options_config,
+        &mut action_files,
+        &mut action_links,
+        post_include_keys,
+    )?;
+
+    let retroarch_config_path = launch_dir.join("retroarch.cfg");
+    let core_options_path = launch_dir.join("core_options.cfg");
+    let links = resolve_system_file_links(root, template, effective, launch_dir)?;
+    let specialization = apply_specialization(registry, core, game, launch_dir)?;
+    finalize_retroarch_config(
+        &mut retroarch_config,
+        &core_options_path,
+        &links,
+        &specialization,
+        game,
+        post_include_keys,
+        launch_dir,
+    )?;
+    assemble_launch_plan(
+        distribution,
+        core,
+        template,
+        retroarch_config_path,
+        core_options_path,
+        retroarch_config,
+        core_options_config,
+        links,
+        action_links,
+        action_files,
+        specialization,
+        extra_args,
+        content_argument,
+    )
+}
+
+fn apply_configured_keys(
+    template: &RetroarchTemplate,
+    distribution: &RetroarchDistribution,
+    core: &RetroarchCore,
+    effective: &EffectiveConfig,
+    retroarch_config: &mut String,
+    core_options_config: &mut String,
+    post_include_keys: Option<&[String]>,
+) -> Result<(), HandlerError> {
     let config_definitions: BTreeMap<&str, &OptionDef> = distribution
         .config
         .iter()
@@ -131,12 +200,11 @@ pub(crate) fn compose_retroarch_with_registry(
             .get(key)
             .is_some_and(|definition| definition.apply.is_some())
     };
-
     for (key, value) in &template.config.fixed {
         if apply_backed(&config_definitions, key) {
             continue;
         }
-        set_config_key(&mut retroarch_config, key, value, post_include_keys)?;
+        set_config_key(retroarch_config, key, value, post_include_keys)?;
     }
     for key in &template.config.exposed {
         if apply_backed(&config_definitions, key) {
@@ -144,16 +212,15 @@ pub(crate) fn compose_retroarch_with_registry(
         }
         let path = format!("config.{}", key);
         if let Some(value) = option_value(effective, &path)? {
-            set_config_key(&mut retroarch_config, key, &value, post_include_keys)?;
+            set_config_key(retroarch_config, key, &value, post_include_keys)?;
         }
     }
-
     if let Some(exposure) = template.cores.per_core.get(&core.name) {
         for (key, value) in &exposure.fixed {
             if apply_backed(&core_definitions, key) {
                 continue;
             }
-            set_config_key(&mut core_options_config, key, value, None)?;
+            set_config_key(core_options_config, key, value, None)?;
         }
         for key in &exposure.exposed {
             if apply_backed(&core_definitions, key) {
@@ -161,15 +228,28 @@ pub(crate) fn compose_retroarch_with_registry(
             }
             let path = format!("coreOptions.{}.{}", core.name, key);
             if let Some(value) = option_value(effective, &path)? {
-                set_config_key(&mut core_options_config, key, &value, None)?;
+                set_config_key(core_options_config, key, &value, None)?;
             }
         }
     }
+    Ok(())
+}
 
-    let mut content_argument = content.to_string_lossy().into_owned();
-    let mut extra_args = Vec::new();
-    let mut action_files = Vec::new();
-    let mut action_links = Vec::new();
+#[allow(clippy::too_many_arguments)]
+fn apply_definition_actions(
+    distribution: &RetroarchDistribution,
+    core: &RetroarchCore,
+    effective: &EffectiveConfig,
+    launch_dir: &Path,
+    content: &Path,
+    content_argument: &mut String,
+    extra_args: &mut Vec<String>,
+    retroarch_config: &mut String,
+    core_options_config: &mut String,
+    action_files: &mut Vec<LaunchFile>,
+    action_links: &mut Vec<LaunchLink>,
+    post_include_keys: Option<&[String]>,
+) -> Result<(), HandlerError> {
     let mut definition_values = Vec::new();
     for definition in &distribution.config {
         let path = format!("config.{}", definition.key);
@@ -192,19 +272,25 @@ pub(crate) fn compose_retroarch_with_registry(
                 action,
                 launch_dir,
                 content,
-                &mut content_argument,
-                &mut extra_args,
-                &mut retroarch_config,
-                &mut core_options_config,
-                &mut action_files,
-                &mut action_links,
+                content_argument,
+                extra_args,
+                retroarch_config,
+                core_options_config,
+                action_files,
+                action_links,
                 post_include_keys,
             )?;
         }
     }
+    Ok(())
+}
 
-    let retroarch_config_path = launch_dir.join("retroarch.cfg");
-    let core_options_path = launch_dir.join("core_options.cfg");
+fn resolve_system_file_links(
+    root: &Root,
+    template: &RetroarchTemplate,
+    effective: &EffectiveConfig,
+    launch_dir: &Path,
+) -> Result<Vec<LaunchLink>, HandlerError> {
     let mut links: Vec<LaunchLink> = Vec::new();
     for slot in &template.system_files {
         let path = format!("systemFiles.{}", slot.slot);
@@ -249,13 +335,24 @@ pub(crate) fn compose_retroarch_with_registry(
             }
         }
     }
-    let specialization = apply_specialization(registry, core, game, launch_dir)?;
+    Ok(links)
+}
+
+fn finalize_retroarch_config(
+    retroarch_config: &mut String,
+    core_options_path: &Path,
+    links: &[LaunchLink],
+    specialization: &RetroarchSpecializationOutput,
+    game: &GameManifest,
+    post_include_keys: Option<&[String]>,
+    launch_dir: &Path,
+) -> Result<(), HandlerError> {
     for (key, value) in &specialization.retroarch_keys {
-        set_config_key(&mut retroarch_config, key, value, post_include_keys)?;
+        set_config_key(retroarch_config, key, value, post_include_keys)?;
     }
     if let Some(libretro_directory) = &specialization.libretro_directory_override {
         set_config_key(
-            &mut retroarch_config,
+            retroarch_config,
             "libretro_directory",
             libretro_directory,
             post_include_keys,
@@ -264,20 +361,37 @@ pub(crate) fn compose_retroarch_with_registry(
     if !links.is_empty() || specialization.ensure_system_directory {
         let system_directory = launch_dir.join("system");
         set_config_key(
-            &mut retroarch_config,
+            retroarch_config,
             "system_directory",
             &system_directory.to_string_lossy(),
             post_include_keys,
         )?;
     }
     set_config_key(
-        &mut retroarch_config,
+        retroarch_config,
         "core_options_path",
         &core_options_path.to_string_lossy(),
         post_include_keys,
     )?;
-    apply_retroarch_game_config(&game.engines, &mut retroarch_config, post_include_keys)?;
+    apply_retroarch_game_config(&game.engines, retroarch_config, post_include_keys)
+}
 
+#[allow(clippy::too_many_arguments)]
+fn assemble_launch_plan(
+    distribution: &RetroarchDistribution,
+    core: &RetroarchCore,
+    template: &RetroarchTemplate,
+    retroarch_config_path: PathBuf,
+    core_options_path: PathBuf,
+    retroarch_config: String,
+    core_options_config: String,
+    mut links: Vec<LaunchLink>,
+    action_links: Vec<LaunchLink>,
+    action_files: Vec<LaunchFile>,
+    specialization: RetroarchSpecializationOutput,
+    extra_args: Vec<String>,
+    content_argument: String,
+) -> Result<LaunchPlan, HandlerError> {
     let mut files = vec![
         LaunchFile {
             path: retroarch_config_path.clone(),
@@ -285,7 +399,7 @@ pub(crate) fn compose_retroarch_with_registry(
             mode: Some(0o644),
         },
         LaunchFile {
-            path: core_options_path.clone(),
+            path: core_options_path,
             content: core_options_config.into_bytes(),
             mode: Some(0o644),
         },
@@ -302,7 +416,6 @@ pub(crate) fn compose_retroarch_with_registry(
     for file in specialization.files {
         push_unique_file(&mut files, &links, file, "specialization file")?;
     }
-
     let library = specialization
         .library_override
         .as_deref()

@@ -7,7 +7,9 @@ use crate::json::Json;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-#[cfg_attr(not(test), allow(dead_code))]
+mod prboom;
+mod vitaquake2;
+
 pub struct RetroarchSpecializationContext<'a> {
     pub core: &'a RetroarchCore,
     pub content: &'a Path,
@@ -27,7 +29,6 @@ pub struct RetroarchSpecializationOutput {
 }
 
 pub trait RetroarchCoreSpecialization {
-    #[cfg_attr(not(test), allow(dead_code))]
     fn engine_id(&self) -> &'static str;
 
     fn apply(
@@ -47,7 +48,6 @@ impl<'a> RetroarchSpecializationRegistry<'a> {
         Self::default()
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn register(&mut self, specialization: &'a dyn RetroarchCoreSpecialization) {
         self.specializations
             .insert(specialization.engine_id(), specialization);
@@ -59,5 +59,8 @@ impl<'a> RetroarchSpecializationRegistry<'a> {
 }
 
 pub fn default_registry() -> RetroarchSpecializationRegistry<'static> {
-    RetroarchSpecializationRegistry::new()
+    let mut registry = RetroarchSpecializationRegistry::new();
+    registry.register(&prboom::PrboomSpecialization);
+    registry.register(&vitaquake2::Vitaquake2Specialization);
+    registry
 }
