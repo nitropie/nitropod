@@ -671,24 +671,27 @@ fn analyze(root: &Root, system: &str, preset: &Preset) -> Result<Analysis, Evalu
                     name: template.default_extension.clone(),
                     release: template.id.clone(),
                 })?;
-            let resolved = root
-                .resolve_executable(&default_ref.to_string())
-                .map_err(EvaluationError::Document)?;
-            let executable = ResolvedSelection {
-                reference: default_ref.to_string(),
-                name: resolved.name.clone(),
-                release: resolved.release.clone(),
-            };
-            analyze_template_options(
+            analyze_standalone_template(
+                root,
                 preset,
+                default_ref,
                 &template.options,
+                &template.rules,
                 &mut values,
                 &mut selectable,
                 &mut problems,
-            );
-            let violations = evaluate_rules(root, &template.rules, &values);
-            (None, None, Some(executable), violations)
+            )?
         }
+        TemplateRef::Ioquake3(template) => analyze_standalone_template(
+            root,
+            preset,
+            &template.executable,
+            &template.options,
+            &template.rules,
+            &mut values,
+            &mut selectable,
+            &mut problems,
+        )?,
     };
     Ok(Analysis {
         evaluation: Evaluation {
@@ -932,6 +935,38 @@ fn analyze_generic_template(
 
     analyze_template_options(preset, &template.options, values, selectable, problems);
     Ok(executable_selection)
+}
+
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+fn analyze_standalone_template(
+    root: &Root,
+    preset: &Preset,
+    default_ref: &CatalogRef,
+    options: &BTreeMap<String, crate::document::TemplateOption>,
+    rules: &[Rule],
+    values: &mut BTreeMap<String, SelectionValue>,
+    selectable: &mut BTreeSet<String>,
+    problems: &mut Vec<Problem>,
+) -> Result<
+    (
+        Option<ResolvedSelection>,
+        Option<ResolvedSelection>,
+        Option<ResolvedSelection>,
+        Vec<RuleViolation>,
+    ),
+    EvaluationError,
+> {
+    let resolved = root
+        .resolve_executable(&default_ref.to_string())
+        .map_err(EvaluationError::Document)?;
+    let executable = ResolvedSelection {
+        reference: default_ref.to_string(),
+        name: resolved.name.clone(),
+        release: resolved.release.clone(),
+    };
+    analyze_template_options(preset, options, values, selectable, problems);
+    let violations = evaluate_rules(root, rules, values);
+    Ok((None, None, Some(executable), violations))
 }
 
 fn analyze_template_options(

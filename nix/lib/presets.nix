@@ -40,6 +40,7 @@ let
         "nitropod.retroarch.template"
         "nitropod.generic.template"
         "nitropod.yquake2.template"
+        "nitropod.ioquake3.template"
       ]
       && (value.document.id or null) == value.id
       && (value.document.system or null) == value.system

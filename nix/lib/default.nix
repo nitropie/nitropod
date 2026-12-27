@@ -9,6 +9,7 @@ let
   generic = import ./generic.nix { inherit helpers; };
   standalone = import ./standalone.nix { inherit helpers; };
   yquake2 = import ./yquake2.nix { inherit helpers standalone; };
+  ioquake3 = import ./ioquake3.nix { inherit helpers standalone; };
   retroarch = import ./retroarch.nix { inherit helpers nitropod probe; };
   presets = import ./presets.nix { inherit helpers; };
   root = import ./root.nix { inherit helpers nitropod; };
@@ -24,6 +25,9 @@ in
     ;
   inherit (yquake2)
     mkYquake2Template
+    ;
+  inherit (ioquake3)
+    mkIoquake3Template
     ;
   inherit (retroarch)
     mkRetroarchDistribution

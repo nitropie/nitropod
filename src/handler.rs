@@ -101,5 +101,6 @@ pub fn handler_for(template: TemplateRef<'_>) -> &'static dyn Handler {
         TemplateRef::Retroarch(_) => &crate::retroarch::RetroarchHandler,
         TemplateRef::Generic(_) => &crate::generic::GenericHandler,
         TemplateRef::Yquake2(_) => &crate::yquake2::Yquake2Handler,
+        TemplateRef::Ioquake3(_) => &crate::ioquake3::Ioquake3Handler,
     }
 }

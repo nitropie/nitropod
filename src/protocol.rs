@@ -498,6 +498,7 @@ fn unavailable_row_reasons(
         TemplateRef::Retroarch(template) => &template.rules,
         TemplateRef::Generic(template) => &template.rules,
         TemplateRef::Yquake2(template) => &template.rules,
+        TemplateRef::Ioquake3(template) => &template.rules,
     };
     let mut reasons = BTreeMap::new();
     for rule in rules {
@@ -603,6 +604,10 @@ fn template_label(root: &Root, template_id: &str) -> String {
             .and_then(|exe| root.resolve_executable(&exe.to_string()).ok())
             .map(|document| document.metadata.display_name.clone())
             .unwrap_or_else(|| template_id.to_string()),
+        Some(TemplateRef::Ioquake3(template)) => root
+            .resolve_executable(&template.executable.to_string())
+            .map(|document| document.metadata.display_name.clone())
+            .unwrap_or_else(|_| template_id.to_string()),
         None => template_id.to_string(),
     }
 }
@@ -666,6 +671,13 @@ pub fn options_document(
         ),
         TemplateRef::Yquake2(yquake2) => append_template_option_rows(
             &yquake2.options,
+            &evaluation.config,
+            &explicit_paths,
+            &mut specs,
+            &mut order,
+        ),
+        TemplateRef::Ioquake3(ioquake3) => append_template_option_rows(
+            &ioquake3.options,
             &evaluation.config,
             &explicit_paths,
             &mut specs,

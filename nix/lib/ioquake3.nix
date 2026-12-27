@@ -1,0 +1,55 @@
+{ helpers, standalone }:
+let
+  inherit (helpers)
+    requireName
+    requireRefComponent
+    requireRef
+    normalizeRules
+    writeJson
+    ;
+  inherit (standalone)
+    normalizeRelativeSubdir
+    normalizeSaveDir
+    normalizeStandaloneOptions
+    ;
+in
+{
+  mkIoquake3Template =
+    {
+      id,
+      system,
+      executable,
+      saveDir,
+      homePath ? "ioquake3",
+      options ? { },
+      rules ? [ ],
+    }:
+    let
+      context = "mkIoquake3Template";
+      id' = requireRefComponent "${context}.id" id;
+      system' = requireName "${context}.system" system;
+      executable' = (requireRef "executable" "${context}.executable" executable).value;
+      saveDir' = normalizeSaveDir "${context}.saveDir" saveDir;
+      homePath' = normalizeRelativeSubdir "${context}.homePath" homePath;
+      options' = normalizeStandaloneOptions "${context}.options" options;
+      rules' = normalizeRules "${context}.rules" rules;
+      document = {
+        schema = "nitropod.ioquake3.template";
+        version = 1;
+        id = id';
+        system = system';
+        executable = executable';
+        saveDir = saveDir';
+        homePath = homePath';
+        options = options';
+        rules = rules';
+      };
+      file = writeJson "nitropod-ioquake3-template-${id'}.json" document;
+      path = "templates/${system'}/${id'}.json";
+    in
+    builtins.deepSeq document {
+      id = id';
+      system = system';
+      inherit document file path;
+    };
+}

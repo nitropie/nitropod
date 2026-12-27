@@ -19,6 +19,7 @@ pub const RETROARCH_TEMPLATE_SCHEMA: &str =
     include_str!("../schemas/retroarch-template.schema.json");
 pub const GENERIC_TEMPLATE_SCHEMA: &str = include_str!("../schemas/generic-template.schema.json");
 pub const YQUAKE2_TEMPLATE_SCHEMA: &str = include_str!("../schemas/yquake2-template.schema.json");
+pub const IOQUAKE3_TEMPLATE_SCHEMA: &str = include_str!("../schemas/ioquake3-template.schema.json");
 pub const SYSTEM_SCHEMA: &str = include_str!("../schemas/system.schema.json");
 pub const PRESET_SCHEMA: &str = include_str!("../schemas/preset.schema.json");
 pub const PRESENTATION_SCHEMA: &str = include_str!("../schemas/presentation.schema.json");
@@ -42,6 +43,7 @@ pub fn schema_text(name: &str) -> Result<&'static str, String> {
         "retroarch-template" | "nitropod.retroarch.template" => Ok(RETROARCH_TEMPLATE_SCHEMA),
         "generic-template" | "nitropod.generic.template" => Ok(GENERIC_TEMPLATE_SCHEMA),
         "yquake2-template" | "nitropod.yquake2.template" => Ok(YQUAKE2_TEMPLATE_SCHEMA),
+        "ioquake3-template" | "nitropod.ioquake3.template" => Ok(IOQUAKE3_TEMPLATE_SCHEMA),
         "system" | "nitropod.system" => Ok(SYSTEM_SCHEMA),
         "preset" | "nitropod.preset" => Ok(PRESET_SCHEMA),
         "presentation" | "nitropod.presentation" => Ok(PRESENTATION_SCHEMA),

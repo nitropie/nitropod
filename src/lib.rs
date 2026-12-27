@@ -7,6 +7,7 @@ pub mod evaluation;
 pub mod game;
 pub mod generic;
 pub mod handler;
+pub mod ioquake3;
 pub mod json;
 pub mod launch;
 mod probe;
@@ -42,13 +43,14 @@ pub use game::{
 };
 pub use generic::GenericHandler;
 pub use handler::{handler_for, Handler, HandlerError, LaunchFile, LaunchLink, LaunchPlan};
+pub use ioquake3::{Ioquake3Handler, Ioquake3Template, IOQUAKE3_TEMPLATE_SCHEMA_ID};
 pub use json::Json;
 pub use launch::{build_argv, LaunchError, LaunchRuntime};
 pub use probe::{merge_core, ProbeError};
 pub use protocol::{options_document, presets_document, repair_document, validate_document};
 pub use repair::{repair_preset, RepairResult};
 pub use retroarch::RetroarchHandler;
-pub use root::{Root, TemplateRef};
+pub use root::{Root, StandaloneTemplate, TemplateRef};
 pub use yquake2::{Yquake2Handler, Yquake2Template, YQUAKE2_TEMPLATE_SCHEMA_ID};
 
 #[cfg(test)]

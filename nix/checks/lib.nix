@@ -14,6 +14,7 @@ let
     mkTool
     mkGenericExecutable
     mkYquake2Template
+    mkIoquake3Template
     mkRetroarchDistribution
     mkRetroarchCore
     mkRetroarchTemplate
@@ -245,6 +246,116 @@ let
     rows = [ ];
     errors = { };
   };
+
+  ioquake3Exe = mkGenericExecutable {
+    name = "ioquake3";
+    release = "1.0";
+    metadata = {
+      displayName = "ioquake3";
+    };
+    exec = "${executableExec}";
+  };
+
+  ioquake3Template = mkIoquake3Template {
+    id = "quake3-ioquake3";
+    system = "quake3";
+    executable = ioquake3Exe.ref;
+    saveDir = "~/saves/ports/quake3";
+    options = {
+      renderer = {
+        type = {
+          enum = [
+            "opengl2"
+            "opengl1"
+          ];
+        };
+        default = "opengl2";
+        metadata = {
+          label = "Renderer";
+          category = "Video";
+        };
+      };
+    };
+  };
+
+  ioquake3Preset = mkPreset ioquake3Template {
+    name = "Default";
+    selection = { };
+  };
+
+  ioquake3Presentation = mkPresentation ioquake3Template {
+    rows = [ ];
+    errors = { };
+  };
+
+  standaloneRoot = mkRoot {
+    catalog = [
+      yquake2Exe
+      ioquake3Exe
+    ];
+    templates = [
+      yquake2Template
+      ioquake3Template
+    ];
+    presets = [
+      yquake2Preset
+      ioquake3Preset
+    ];
+    presentations = [
+      yquake2Presentation
+      ioquake3Presentation
+    ];
+    systems = [
+      (mkSystemIndex {
+        system = "quake2";
+        templates = [ yquake2Template ];
+        presets = [ yquake2Preset ];
+        systemDefault = yquake2Preset;
+      })
+      (mkSystemIndex {
+        system = "quake3";
+        templates = [ ioquake3Template ];
+        presets = [ ioquake3Preset ];
+        systemDefault = ioquake3Preset;
+      })
+    ];
+  };
+
+  ioquake3Assertion =
+    let
+      validOk =
+        ioquake3Template.document.schema == "nitropod.ioquake3.template"
+        && ioquake3Template.document.homePath == "ioquake3"
+        && ioquake3Preset.document.template == "quake3-ioquake3"
+        && ioquake3Presentation.document.template == "quake3-ioquake3";
+      invalidCases = [
+        {
+          id = "q3";
+          system = "quake3";
+          executable = ioquake3Exe.ref;
+          saveDir = "relative/saves";
+        }
+        {
+          id = "q3";
+          system = "quake3";
+          executable = ioquake3Exe.ref;
+          saveDir = "~/saves";
+          homePath = "../bad";
+        }
+        {
+          id = "q3";
+          system = "quake3";
+          executable = ioquake3Exe.ref;
+          saveDir = "~/saves";
+          homePath = "a/b";
+        }
+      ];
+      invalidOk = pkgs.lib.all (args: placementRejects (mkIoquake3Template args).document) invalidCases;
+    in
+    if validOk && invalidOk then
+      true
+    else
+      throw "nitropod-lib-check: ioquake3 assertions failed: valid=${builtins.toString validOk} invalid=${builtins.toString invalidOk}";
 
   yquake2Assertion =
     let
@@ -2083,21 +2194,25 @@ in
 builtins.deepSeq allEvalChecks (
   builtins.deepSeq placementAssertion (
     builtins.deepSeq yquake2Assertion (
-      builtins.deepSeq launchAssertion (
-        pkgs.runCommand "nitropod-lib-check"
-          {
-            nativeBuildInputs = [ pkgs.python3 ] ++ expectedFailureChecks;
-            NITROPOD_EXPECTED_FAILURE_CASES = pkgs.lib.concatStringsSep "," expectedFailureCaseNames;
-          }
-          ''
-            set -euo pipefail
-            export HOME="$TMPDIR/home"
-            export XDG_RUNTIME_DIR="$TMPDIR/runtime"
-            mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
-            chmod 700 "$XDG_RUNTIME_DIR"
-            python3 ${./lib.py} ${nitropod}/bin/nitropod ${root} "$out" \
-              ${nullLaunchTemplate.file} ${inheritLaunchTemplate.file} ${probedRoot}
-          ''
+      builtins.deepSeq ioquake3Assertion (
+        builtins.deepSeq launchAssertion (
+          pkgs.runCommand "nitropod-lib-check"
+            {
+              nativeBuildInputs = [ pkgs.python3 ] ++ expectedFailureChecks;
+              NITROPOD_EXPECTED_FAILURE_CASES = pkgs.lib.concatStringsSep "," expectedFailureCaseNames;
+            }
+            ''
+              set -euo pipefail
+              export HOME="$TMPDIR/home"
+              export XDG_RUNTIME_DIR="$TMPDIR/runtime"
+              mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
+              chmod 700 "$XDG_RUNTIME_DIR"
+              test -d ${standaloneRoot}/templates/quake2
+              test -d ${standaloneRoot}/templates/quake3
+              python3 ${./lib.py} ${nitropod}/bin/nitropod ${root} "$out" \
+                ${nullLaunchTemplate.file} ${inheritLaunchTemplate.file} ${probedRoot}
+            ''
+        )
       )
     )
   )
