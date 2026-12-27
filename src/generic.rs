@@ -5,6 +5,7 @@ use crate::evaluation::EffectiveConfig;
 use crate::handler::{Handler, HandlerError, LaunchPlan};
 use crate::root::{Root, TemplateRef};
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 pub struct GenericHandler;
@@ -93,5 +94,7 @@ fn compose_generic(
         files: Vec::new(),
         links: Vec::new(),
         stdin: StdinPolicy::Inherit,
+        env: BTreeMap::new(),
+        ensure_dirs: Vec::new(),
     })
 }

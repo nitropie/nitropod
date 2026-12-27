@@ -506,12 +506,14 @@ fn execute<W: Write, E: Write>(
                     .link_catalog(&link.path, &link.catalog_path)
                     .map_err(launch_error)?;
             }
-            Err(launch_error(runtime.exec_with_prefix(
+            Err(launch_error(runtime.exec_with_env(
                 &plan.program,
                 &plan.prefix_args,
                 &plan.args,
                 plan.rom.as_deref(),
                 plan.stdin,
+                &plan.env,
+                &plan.ensure_dirs,
             )))
         }
         other => Err(usage(format!("unknown subcommand \"{}\"", other))),

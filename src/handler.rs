@@ -5,6 +5,7 @@ use crate::evaluation::EffectiveConfig;
 use crate::game::GameManifest;
 use crate::root::{Root, TemplateRef};
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -30,6 +31,8 @@ pub struct LaunchPlan {
     pub files: Vec<LaunchFile>,
     pub links: Vec<LaunchLink>,
     pub stdin: StdinPolicy,
+    pub env: BTreeMap<String, String>,
+    pub ensure_dirs: Vec<PathBuf>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -1,6 +1,7 @@
 //! Shared per-launch runtime for emulator handlers.
 
 use crate::document::StdinPolicy;
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
@@ -8,6 +9,8 @@ use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+mod env;
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
@@ -57,6 +60,9 @@ pub enum LaunchError {
     StdinSetup {
         message: String,
     },
+    EnvSetup {
+        message: String,
+    },
 }
 
 impl LaunchError {
@@ -66,6 +72,7 @@ impl LaunchError {
             | LaunchError::NotExecutable { .. }
             | LaunchError::ExecFormat { .. }
             | LaunchError::ExecFailed { .. } => "exec_failed",
+            LaunchError::EnvSetup { .. } => "config_error",
             LaunchError::RuntimeBase { .. }
             | LaunchError::LaunchDirectory { .. }
             | LaunchError::DirectoryExists { .. }
@@ -148,6 +155,9 @@ impl fmt::Display for LaunchError {
             }
             LaunchError::StdinSetup { message } => {
                 write!(formatter, "cannot set up stdin: {}", message)
+            }
+            LaunchError::EnvSetup { message } => {
+                write!(formatter, "cannot prepare launch environment: {}", message)
             }
         }
     }
@@ -377,12 +387,39 @@ impl LaunchRuntime {
         rom: Option<&Path>,
         stdin: StdinPolicy,
     ) -> LaunchError {
+        let empty = BTreeMap::new();
+        self.exec_with_env(program, prefix_args, template_args, rom, stdin, &empty, &[])
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn exec_with_env(
+        self,
+        program: &str,
+        prefix_args: &[String],
+        template_args: &[String],
+        rom: Option<&Path>,
+        stdin: StdinPolicy,
+        env_overrides: &BTreeMap<String, String>,
+        ensure_dirs: &[PathBuf],
+    ) -> LaunchError {
+        let resolved_env = match env::prepare_env_and_dirs(env_overrides, ensure_dirs) {
+            Ok(env) => env,
+            Err(error) => return error,
+        };
         let mut argv: Vec<OsString> = prefix_args.iter().map(OsString::from).collect();
         argv.extend(build_argv(template_args, rom));
         if let Err(error) = prepare_stdin(stdin) {
             return error;
         }
-        exec_command(program, &argv)
+        exec_command(program, &argv, &resolved_env)
+    }
+
+    pub fn prepare_env_and_dirs_with_home(
+        env_overrides: &BTreeMap<String, String>,
+        ensure_dirs: &[PathBuf],
+        home: Option<&std::ffi::OsStr>,
+    ) -> Result<BTreeMap<String, String>, LaunchError> {
+        env::prepare_env_and_dirs_with_home(env_overrides, ensure_dirs, home)
     }
 
     fn resolve_destination(&self, path: &Path) -> Result<Destination, LaunchError> {
@@ -895,6 +932,7 @@ fn sweep_stale_launches(_parent: &Path, _prefix: &str) {}
 #[cfg(unix)]
 mod unix_exec {
     use super::LaunchError;
+    use std::collections::BTreeMap;
     use std::ffi::{CString, OsStr, OsString};
     use std::fs::File;
     use std::io;
@@ -911,6 +949,11 @@ mod unix_exec {
 
     unsafe extern "C" {
         fn execv(path: *const c_char, argv: *const *const c_char) -> c_int;
+        fn execve(
+            path: *const c_char,
+            argv: *const *const c_char,
+            envp: *const *const c_char,
+        ) -> c_int;
         fn fcntl(fd: c_int, cmd: c_int, ...) -> c_int;
         fn dup2(oldfd: c_int, newfd: c_int) -> c_int;
     }
@@ -956,7 +999,30 @@ mod unix_exec {
         Ok(())
     }
 
-    pub(super) fn exec_command(program: &str, args: &[OsString]) -> LaunchError {
+    fn build_envp(overrides: &BTreeMap<String, String>) -> Result<Vec<CString>, LaunchError> {
+        let mut merged: BTreeMap<OsString, OsString> = std::env::vars_os().collect();
+        for (key, value) in overrides {
+            merged.insert(OsString::from(key), OsString::from(value));
+        }
+        let mut env_strings = Vec::with_capacity(merged.len());
+        for (key, value) in merged {
+            let mut entry = Vec::with_capacity(key.as_bytes().len() + 1 + value.as_bytes().len());
+            entry.extend_from_slice(key.as_bytes());
+            entry.push(b'=');
+            entry.extend_from_slice(value.as_bytes());
+            let cstring = CString::new(entry).map_err(|error| LaunchError::EnvSetup {
+                message: format!("environment entry contains an interior NUL byte: {}", error),
+            })?;
+            env_strings.push(cstring);
+        }
+        Ok(env_strings)
+    }
+
+    pub(super) fn exec_command(
+        program: &str,
+        args: &[OsString],
+        env_overrides: &BTreeMap<String, String>,
+    ) -> LaunchError {
         if program.is_empty() {
             return LaunchError::MissingExecutable {
                 program: program.to_string(),
@@ -989,13 +1055,30 @@ mod unix_exec {
             .collect();
         argv.push(std::ptr::null());
 
+        let env_strings = if env_overrides.is_empty() {
+            None
+        } else {
+            match build_envp(env_overrides) {
+                Ok(strings) => Some(strings),
+                Err(error) => return error,
+            }
+        };
+        let envp: Option<Vec<*const c_char>> = env_strings.as_ref().map(|strings| {
+            let mut ptrs: Vec<*const c_char> = strings.iter().map(|entry| entry.as_ptr()).collect();
+            ptrs.push(std::ptr::null());
+            ptrs
+        });
+
         if program.contains('/') {
-            let error = exec_candidate(Path::new(program), &argv);
+            let error = exec_candidate(Path::new(program), &argv, envp.as_deref());
             return classify_direct_exec_error(program, error);
         }
 
-        let path_value =
-            std::env::var_os("PATH").unwrap_or_else(|| OsString::from("/bin:/usr/bin"));
+        let path_value = env_overrides
+            .get("PATH")
+            .map(OsString::from)
+            .or_else(|| std::env::var_os("PATH"))
+            .unwrap_or_else(|| OsString::from("/bin:/usr/bin"));
         let mut saw_permission_denied = false;
         for directory_bytes in path_value.as_bytes().split(|byte| *byte == b':') {
             let directory = if directory_bytes.is_empty() {
@@ -1004,7 +1087,7 @@ mod unix_exec {
                 PathBuf::from(OsStr::from_bytes(directory_bytes))
             };
             let candidate = directory.join(program);
-            let error = exec_candidate(&candidate, &argv);
+            let error = exec_candidate(&candidate, &argv, envp.as_deref());
             if error.raw_os_error() == Some(EXEC_FORMAT_ERRNO) {
                 return LaunchError::ExecFormat {
                     program: program.to_string(),
@@ -1032,15 +1115,22 @@ mod unix_exec {
         }
     }
 
-    /// Invokes `execv` with a NUL-terminated path and a null-terminated `argv` array
-    /// of NUL-terminated C strings whose backing storage outlives this call.
-    fn exec_candidate(candidate: &Path, argv: &[*const c_char]) -> io::Error {
+    /// Invokes `execv` (or `execve` when `envp` is supplied) with a NUL-terminated path
+    /// and null-terminated pointer arrays whose backing storage outlives this call.
+    fn exec_candidate(
+        candidate: &Path,
+        argv: &[*const c_char],
+        envp: Option<&[*const c_char]>,
+    ) -> io::Error {
         let path = match CString::new(candidate.as_os_str().as_bytes()) {
             Ok(path) => path,
             Err(error) => return io::Error::new(io::ErrorKind::InvalidInput, error),
         };
         unsafe {
-            execv(path.as_ptr(), argv.as_ptr());
+            match envp {
+                Some(envp) => execve(path.as_ptr(), argv.as_ptr(), envp.as_ptr()),
+                None => execv(path.as_ptr(), argv.as_ptr()),
+            };
         }
         io::Error::last_os_error()
     }
@@ -1118,12 +1208,20 @@ pub fn setup_null_stdin() -> Result<(), LaunchError> {
 }
 
 #[cfg(unix)]
-fn exec_command(program: &str, args: &[OsString]) -> LaunchError {
-    unix_exec::exec_command(program, args)
+fn exec_command(
+    program: &str,
+    args: &[OsString],
+    env_overrides: &BTreeMap<String, String>,
+) -> LaunchError {
+    unix_exec::exec_command(program, args, env_overrides)
 }
 
 #[cfg(not(unix))]
-fn exec_command(program: &str, _args: &[OsString]) -> LaunchError {
+fn exec_command(
+    program: &str,
+    _args: &[OsString],
+    _env_overrides: &BTreeMap<String, String>,
+) -> LaunchError {
     LaunchError::ExecFailed {
         program: program.to_string(),
         message: "exec is unsupported on this platform".to_string(),
