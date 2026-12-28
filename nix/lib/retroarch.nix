@@ -20,6 +20,7 @@ let
     ensureKeys
     requireRef
     mkCatalogRef
+    requireAliasRef
     mkCoreOptionRef
     normalizeAliases
     mkAliasEntries
@@ -519,22 +520,23 @@ let
           core = requireRef "core" "${entryContext}.core" (
             entry.core or (fail "${entryContext} is missing core")
           );
+          coreName = requireName "${entryContext}.core name" (
+            core.name or (fail "${entryContext}.core is missing name")
+          );
           exposed =
             if entry ? exposed then
               map (
                 optionValue:
                 let
                   optionRef = requireRef "core-option" "${entryContext}.exposed entry" optionValue;
-                  optionCore =
-                    if
-                      builtins.isAttrs (optionRef.core or null) && builtins.isString (optionRef.core.value or null)
-                    then
-                      optionRef.core.value
+                  optionCoreName =
+                    if builtins.isAttrs (optionRef.core or null) && builtins.isString (optionRef.core.name or null) then
+                      optionRef.core.name
                     else
                       fail "${entryContext}.exposed entry must carry a core ref";
                 in
-                if optionCore != core.value then
-                  fail "${entryContext}.exposed entry belongs to core \"${optionCore}\", not \"${core.value}\""
+                if optionCoreName != coreName then
+                  fail "${entryContext}.exposed entry belongs to core \"${optionCoreName}\", not \"${coreName}\""
                 else
                   requireNonEmptyString "${entryContext}.exposed key" (
                     optionRef.key or (fail "${entryContext}.exposed entry is missing key")
@@ -555,7 +557,7 @@ let
           fail "${entryContext}.core must be listed in ${context}.choices"
         else
           {
-            name = requireName "${entryContext}.core name" core.name;
+            name = coreName;
             value = exposure;
           }
       ) rawPerCore;
@@ -677,6 +679,7 @@ let
         }) aliases'
       );
       ref = mkCatalogRef "distribution" name' release';
+      aliasRef = requireAliasRef context "distribution" name' aliases';
       file = writeJson "nitropod-retroarch-distribution-${name'}-${release'}.json" document;
       path = "catalog/retroarch/distributions/${name'}-${release'}.json";
     in
@@ -684,6 +687,7 @@ let
       builtins.deepSeq document {
         inherit
           ref
+          aliasRef
           document
           file
           path
@@ -758,6 +762,7 @@ let
         }) aliases'
       );
       ref = mkCatalogRef "core" name' release';
+      aliasRef = requireAliasRef context "core" name' aliases';
       path = "catalog/retroarch/cores/${name'}-${release'}.json";
     in
     {
@@ -772,6 +777,7 @@ let
         aliases'
         aliasesTable
         ref
+        aliasRef
         path
         ;
     };
@@ -811,6 +817,7 @@ let
           optionRef
           ;
         ref = base.ref;
+        aliasRef = base.aliasRef;
         path = base.path;
         aliases = base.aliasesTable;
         aliasEntries = mkAliasEntries "retroarch" "cores" base.name' base.release' base.aliases';
@@ -877,6 +884,7 @@ let
     in
     builtins.deepSeq validated {
       ref = base.ref;
+      aliasRef = base.aliasRef;
       file = probedFile;
       path = base.path;
       inherit optionRef;

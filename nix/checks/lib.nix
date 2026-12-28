@@ -2171,6 +2171,22 @@ let
       emptyRef = builtins.tryEval (probedCore.optionRef "");
       manualMissingRef = builtins.tryEval (fceumm.optionRef "missing");
       probedRef = probedCore.optionRef "some_key";
+      probedAliasRefOk =
+        probedCore.aliasRef "latest" == {
+          kind = "core";
+          name = "probed";
+          release = "latest";
+          value = "probed@latest";
+        }
+        &&
+          probedCore.aliasRef "stable" == {
+            kind = "core";
+            name = "probed";
+            release = "stable";
+            value = "probed@stable";
+          };
+      probedAliasRejected =
+        !(builtins.tryEval (builtins.deepSeq (probedCore.aliasRef "dev") true)).success;
     in
     if !missingDocument then
       throw "nitropod-lib-check: probed core unexpectedly exposes document"
@@ -2184,6 +2200,8 @@ let
       throw "nitropod-lib-check: manual optionRef accepted a missing key"
     else if probedRef.kind != "core-option" || probedRef.value != "probed@1.0#some_key" then
       throw "nitropod-lib-check: probed optionRef returned an unexpected reference"
+    else if !probedAliasRefOk || !probedAliasRejected then
+      throw "nitropod-lib-check: probed aliasRef assertions failed"
     else
       true;
 

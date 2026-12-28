@@ -1,6 +1,7 @@
-//! Integration tests for prboom and vitaquake2 RetroArch core specializations.
+//! Integration tests for prboom, vice and vitaquake2 RetroArch core specializations.
 
 mod support;
+mod vice;
 
 #[path = "support/json.rs"]
 mod support_json;

@@ -149,7 +149,7 @@ pub(crate) fn compose_retroarch_with_registry(
     let retroarch_config_path = launch_dir.join("retroarch.cfg");
     let core_options_path = launch_dir.join("core_options.cfg");
     let links = resolve_system_file_links(root, template, effective, launch_dir)?;
-    let specialization = apply_specialization(registry, core, game, launch_dir)?;
+    let specialization = apply_specialization(registry, core, game, effective, launch_dir)?;
     finalize_retroarch_config(
         &mut retroarch_config,
         &core_options_path,
@@ -537,6 +537,7 @@ fn apply_specialization(
     registry: &RetroarchSpecializationRegistry<'_>,
     core: &RetroarchCore,
     game: &GameManifest,
+    effective: &EffectiveConfig,
     launch_dir: &Path,
 ) -> Result<RetroarchSpecializationOutput, HandlerError> {
     let engine_id = core.engine.as_deref().unwrap_or(core.name.as_str());
@@ -552,6 +553,7 @@ fn apply_specialization(
         manifest_dir: &game.manifest_dir,
         engine_config,
         launch_dir,
+        effective,
     };
     specialization.apply(&ctx, &mut output)?;
     Ok(output)

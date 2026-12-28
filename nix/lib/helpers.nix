@@ -120,6 +120,16 @@ let
         value = "${name}@${release}";
       };
 
+  requireAliasRef =
+    context: kind: name: aliases: alias:
+    let
+      alias' = requireNonEmptyString "${context}.aliasRef" alias;
+    in
+    if elem alias' aliases then
+      mkCatalogRef kind name alias'
+    else
+      fail "${context}.aliasRef \"${alias'}\" is not a declared alias (declared aliases: ${concatStringsSep ", " aliases})";
+
   mkSystemFileRef = id: {
     kind = "system-file";
     inherit id;
@@ -343,6 +353,7 @@ in
     requireRef
     refValue
     mkCatalogRef
+    requireAliasRef
     mkSystemFileRef
     mkCoreOptionRef
     normalizeAliases

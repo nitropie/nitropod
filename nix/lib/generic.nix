@@ -13,6 +13,7 @@ let
     ensureKeys
     refValue
     mkCatalogRef
+    requireAliasRef
     mkSystemFileRef
     normalizeAliases
     mkAliasEntries
@@ -184,6 +185,7 @@ in
         }) aliases'
       );
       ref = mkCatalogRef "tool" name' release';
+      aliasRef = requireAliasRef "mkTool" "tool" name' aliases';
       file = writeJson "nitropod-tool-${name'}-${release'}.json" document;
       path = "catalog/tools/${name'}-${release'}.json";
     in
@@ -191,6 +193,7 @@ in
       builtins.deepSeq document {
         inherit
           ref
+          aliasRef
           document
           file
           path
@@ -229,6 +232,7 @@ in
         }) aliases'
       );
       ref = mkCatalogRef "executable" name' release';
+      aliasRef = requireAliasRef "mkGenericExecutable" "executable" name' aliases';
       file = writeJson "nitropod-generic-executable-${name'}-${release'}.json" document;
       path = "catalog/generic/executables/${name'}-${release'}.json";
     in
@@ -236,6 +240,7 @@ in
       builtins.deepSeq document {
         inherit
           ref
+          aliasRef
           document
           file
           path

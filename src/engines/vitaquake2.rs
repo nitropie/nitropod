@@ -1,12 +1,11 @@
 //! vitaquake2 RetroArch core specialization (expansion flavor selection).
 
+use crate::engines::flavor::select_flavor;
 use crate::engines::{
     RetroarchCoreSpecialization, RetroarchSpecializationContext, RetroarchSpecializationOutput,
 };
 use crate::game::content_directory_basename;
 use crate::handler::HandlerError;
-
-use std::path::Path;
 
 pub(crate) struct Vitaquake2Specialization;
 
@@ -47,47 +46,10 @@ impl RetroarchCoreSpecialization for Vitaquake2Specialization {
             None => content_directory_basename(ctx.content, "vitaquake2")
                 .map_err(HandlerError::config)?,
         };
-        let flavors = ctx.core.flavors.as_ref().ok_or_else(|| {
-            HandlerError::config(format!(
-                "core \"{}\" has no flavors configured for vitaquake2 extension \"{}\"",
-                ctx.core.name, extension
-            ))
-        })?;
-        let Some(flavor) = flavors.get(&extension) else {
-            let known = flavors
-                .keys()
-                .map(String::as_str)
-                .collect::<Vec<_>>()
-                .join(", ");
-            return Err(HandlerError::config(format!(
-                "unknown vitaquake2 extension \"{}\"; known flavors: {}",
-                extension, known
-            )));
-        };
-        let libretro_directory = match &flavor.libretro_directory {
-            Some(directory) => directory.clone(),
-            None => library_parent_directory(&extension, &flavor.library)?,
-        };
+        let (flavor, libretro_directory) =
+            select_flavor(ctx.core, "vitaquake2", "extension", &extension)?;
         plan.library_override = Some(flavor.library.clone());
         plan.libretro_directory_override = Some(libretro_directory);
         Ok(())
     }
-}
-
-fn library_parent_directory(extension: &str, library: &str) -> Result<String, HandlerError> {
-    let parent = Path::new(library)
-        .parent()
-        .filter(|path| !path.as_os_str().is_empty())
-        .ok_or_else(|| {
-            HandlerError::config(format!(
-                "vitaquake2 flavor \"{}\" library \"{}\" has no parent directory for libretro_directory",
-                extension, library
-            ))
-        })?;
-    parent.to_str().map(str::to_string).ok_or_else(|| {
-        HandlerError::config(format!(
-            "vitaquake2 flavor \"{}\" library path is not valid UTF-8",
-            extension
-        ))
-    })
 }

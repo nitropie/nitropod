@@ -58,6 +58,11 @@
             nitropod = package;
             mkLib = self.lib.mkLib;
           };
+          alias-ref = import ./nix/checks/alias-ref.nix {
+            inherit pkgs probe;
+            nitropod = package;
+            mkLib = self.lib.mkLib;
+          };
         }
       );
 

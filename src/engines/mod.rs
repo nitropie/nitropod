@@ -1,13 +1,16 @@
 //! Core specialization trait and registry for RetroArch launches.
 
 use crate::document::RetroarchCore;
+use crate::evaluation::EffectiveConfig;
 use crate::handler::{HandlerError, LaunchFile, LaunchLink};
 use crate::json::Json;
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
+mod flavor;
 mod prboom;
+mod vice;
 mod vitaquake2;
 
 pub struct RetroarchSpecializationContext<'a> {
@@ -16,6 +19,7 @@ pub struct RetroarchSpecializationContext<'a> {
     pub manifest_dir: &'a Path,
     pub engine_config: &'a Json,
     pub launch_dir: &'a Path,
+    pub effective: &'a EffectiveConfig,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -61,6 +65,7 @@ impl<'a> RetroarchSpecializationRegistry<'a> {
 pub fn default_registry() -> RetroarchSpecializationRegistry<'static> {
     let mut registry = RetroarchSpecializationRegistry::new();
     registry.register(&prboom::PrboomSpecialization);
+    registry.register(&vice::ViceSpecialization);
     registry.register(&vitaquake2::Vitaquake2Specialization);
     registry
 }
