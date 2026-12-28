@@ -549,7 +549,6 @@ fn apply_specialization(
     let engine_config = game.engine_config(engine_id).unwrap_or(&empty);
     let ctx = RetroarchSpecializationContext {
         core,
-        content: &game.content,
         manifest_dir: &game.manifest_dir,
         engine_config,
         launch_dir,

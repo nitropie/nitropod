@@ -74,7 +74,6 @@ fn copy_dir(source: &Path, target: &Path) {
 struct RecordedCall {
     core_name: String,
     engine_config: Json,
-    content: PathBuf,
     manifest_dir: PathBuf,
     launch_dir: PathBuf,
 }
@@ -98,7 +97,6 @@ impl RetroarchCoreSpecialization for RecordingSpecialization {
         self.calls.borrow_mut().push(RecordedCall {
             core_name: ctx.core.name.clone(),
             engine_config: ctx.engine_config.clone(),
-            content: ctx.content.to_path_buf(),
             manifest_dir: ctx.manifest_dir.to_path_buf(),
             launch_dir: ctx.launch_dir.to_path_buf(),
         });
@@ -173,7 +171,6 @@ fn specialization_invoked_without_game_manifest_receives_empty_object() {
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].core_name, "fceumm");
     assert_eq!(calls[0].engine_config, Json::object());
-    assert_eq!(calls[0].content, content);
     assert_eq!(calls[0].manifest_dir, scratch.path().join("roms/nes"));
     assert_eq!(calls[0].launch_dir, launch_dir);
 
@@ -240,7 +237,6 @@ fn specialization_uses_game_engine_config_and_falls_back_to_core_name() {
         calls[0].engine_config,
         parse(r#"{"mode":"turbo"}"#).expect("expected engine config")
     );
-    assert_eq!(calls[0].content, rom_path);
     assert_eq!(calls[0].manifest_dir, media_dir);
 
     let retroarch_cfg = String::from_utf8(plan.files[0].content.clone()).expect("utf8 cfg");

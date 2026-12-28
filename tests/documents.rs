@@ -1673,34 +1673,34 @@ fn retroarch_core_engine_and_flavors_schema_round_trip_and_merge() {
     assert_eq!(parsed_engine.to_json(), engine_only);
 
     let mut full = original.clone();
-    full.insert("engine", Json::String("vitaquake2".to_string()));
+    full.insert("engine", Json::String("vice".to_string()));
     full.insert(
         "flavors",
         parse(
             r#"{
-              "baseq2": {"library": "/opt/cores/vitaquake2_libretro.so"},
-              "xatrix": {"library": "/opt/cores/xatrix/vitaquake2-xatrix_libretro.so", "libretroDirectory": "/opt/cores/xatrix"}
+              "x64": {"library": "/opt/cores/vice-x64/vice_x64_libretro.so"},
+              "xvic": {"library": "/opt/cores/vice-xvic/vice_xvic_libretro.so", "libretroDirectory": "/opt/cores/vice-xvic"}
             }"#,
         )
         .expect("flavors json"),
     );
     schema::validate_schema(RETROARCH_CORE_SCHEMA_ID, &full).expect("full core valid");
     let parsed_full = RetroarchCore::from_json(&full).expect("parse full core");
-    assert_eq!(parsed_full.engine.as_deref(), Some("vitaquake2"));
+    assert_eq!(parsed_full.engine.as_deref(), Some("vice"));
     let flavors = parsed_full.flavors.as_ref().expect("flavors present");
     assert_eq!(flavors.len(), 2);
     assert_eq!(
-        flavors.get("baseq2"),
+        flavors.get("x64"),
         Some(&CoreFlavor {
-            library: "/opt/cores/vitaquake2_libretro.so".to_string(),
+            library: "/opt/cores/vice-x64/vice_x64_libretro.so".to_string(),
             libretro_directory: None,
         })
     );
     assert_eq!(
-        flavors.get("xatrix"),
+        flavors.get("xvic"),
         Some(&CoreFlavor {
-            library: "/opt/cores/xatrix/vitaquake2-xatrix_libretro.so".to_string(),
-            libretro_directory: Some("/opt/cores/xatrix".to_string()),
+            library: "/opt/cores/vice-xvic/vice_xvic_libretro.so".to_string(),
+            libretro_directory: Some("/opt/cores/vice-xvic".to_string()),
         })
     );
     assert_eq!(parsed_full.to_json(), full);
@@ -1708,7 +1708,7 @@ fn retroarch_core_engine_and_flavors_schema_round_trip_and_merge() {
     let mut flavors_only = original.clone();
     flavors_only.insert(
         "flavors",
-        parse(r#"{"baseq2": {"library": "/opt/cores/vitaquake2_libretro.so"}}"#)
+        parse(r#"{"x64": {"library": "/opt/cores/vice-x64/vice_x64_libretro.so"}}"#)
             .expect("flavors json"),
     );
     schema::validate_schema(RETROARCH_CORE_SCHEMA_ID, &flavors_only).expect("flavors only valid");
@@ -1736,11 +1736,11 @@ fn retroarch_core_engine_and_flavors_schema_round_trip_and_merge() {
         r#"[]"#,
         r#""bad""#,
         r#"{"": {"library": "/opt/a.so"}}"#,
-        r#"{"baseq2": {}}"#,
-        r#"{"baseq2": {"library": ""}}"#,
-        r#"{"baseq2": {"library": "/opt/a.so", "libretroDirectory": ""}}"#,
-        r#"{"baseq2": {"library": "/opt/a.so", "extra": true}}"#,
-        r#"{"baseq2": "not-an-object"}"#,
+        r#"{"x64": {}}"#,
+        r#"{"x64": {"library": ""}}"#,
+        r#"{"x64": {"library": "/opt/a.so", "libretroDirectory": ""}}"#,
+        r#"{"x64": {"library": "/opt/a.so", "extra": true}}"#,
+        r#"{"x64": "not-an-object"}"#,
     ];
     for text in invalid_flavors {
         let mut doc = original.clone();
@@ -1762,14 +1762,14 @@ fn retroarch_core_engine_and_flavors_schema_round_trip_and_merge() {
 
     let spec = parse(
         r#"{
-          "name": "vitaquake2",
+          "name": "vice",
           "release": "1.0",
-          "metadata": {"displayName": "VitaQuake II"},
-          "library": "/opt/cores/vitaquake2_libretro.so",
-          "engine": "vitaquake2",
+          "metadata": {"displayName": "VICE"},
+          "library": "/opt/cores/vice-x64/vice_x64_libretro.so",
+          "engine": "vice",
           "flavors": {
-            "baseq2": {"library": "/opt/cores/vitaquake2_libretro.so"},
-            "rogue": {"library": "/opt/cores/rogue/vitaquake2-rogue_libretro.so", "libretroDirectory": "/opt/cores/rogue"}
+            "x64": {"library": "/opt/cores/vice-x64/vice_x64_libretro.so"},
+            "xvic": {"library": "/opt/cores/vice-xvic/vice_xvic_libretro.so", "libretroDirectory": "/opt/cores/vice-xvic"}
           },
           "supportedExtensions": ["pak", "game"]
         }"#,
@@ -1789,7 +1789,7 @@ fn retroarch_core_engine_and_flavors_schema_round_trip_and_merge() {
     let merged = nitropod::merge_core(&spec, &probe).expect("merge preserves engine/flavors");
     assert_eq!(
         merged.get("engine"),
-        Some(&Json::String("vitaquake2".to_string()))
+        Some(&Json::String("vice".to_string()))
     );
     assert_eq!(merged.get("flavors"), spec.get("flavors"));
 }

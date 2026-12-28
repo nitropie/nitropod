@@ -1,4 +1,4 @@
-//! Integration tests for prboom, vice and vitaquake2 RetroArch core specializations.
+//! Integration tests for prboom and vice RetroArch core specializations.
 
 mod support;
 mod vice;
@@ -409,20 +409,96 @@ fn prboom_rejects_injection_traversal_and_malformed_config() {
     }
 }
 
-fn vitaquake2_flavors() -> Json {
-    parse(
-        r#"{
-          "baseq2": {"library": "/opt/cores/base/vitaquake2_libretro.so"},
-          "xatrix": {"library": "/opt/cores/xatrix/vitaquake2-xatrix_libretro.so", "libretroDirectory": "/opt/custom/xatrix"},
-          "rogue": {"library": "/opt/cores/rogue/vitaquake2-rogue_libretro.so"}
-        }"#,
-    )
-    .expect("flavors json")
+fn assert_plain_retroarch_launch(
+    scratch: &TempRoot,
+    source: &Path,
+    expected_content: &Path,
+    record: &Path,
+    label: &str,
+    expected_library: &str,
+) {
+    let output = run_cli(scratch, source, record);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "case {} stderr: {}",
+        label,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let arguments = recorded_arguments(record);
+    let launch_dir = launch_dir_from_arguments(&arguments);
+    let expected_arguments = vec![
+        "-L".to_string(),
+        expected_library.to_string(),
+        "--config".to_string(),
+        launch_dir
+            .join("retroarch.cfg")
+            .to_string_lossy()
+            .into_owned(),
+        expected_content.to_string_lossy().into_owned(),
+    ];
+    assert_eq!(arguments, expected_arguments, "case {}", label);
+    let retroarch_cfg =
+        fs::read_to_string(launch_dir.join("retroarch.cfg")).expect("retroarch.cfg");
+    let libretro_lines = retroarch_cfg
+        .lines()
+        .filter(|line| line.starts_with("libretro_directory = "))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        libretro_lines,
+        vec!["libretro_directory = \"/opt/old/cores\""],
+        "case {}",
+        label
+    );
 }
 
 #[test]
-fn vitaquake2_selects_explicit_and_fallback_flavors_and_replaces_libretro_directory() {
-    let scratch = TempRoot::from_fixture("engines-vq2-pos");
+fn unused_vitaquake2_block_launches_without_specialization() {
+    let scratch = TempRoot::from_fixture("engines-unused-vitaquake2");
+    configure_distribution(
+        &scratch,
+        "video_vsync = \"true\"\nlibretro_directory = \"/opt/old/cores\"\n",
+    );
+    configure_core(
+        &scratch,
+        "vitaquake2",
+        "1.0",
+        "/opt/cores/base/vitaquake2_libretro.so",
+        None,
+        None,
+    );
+    let dir = scratch.path().join("roms/quake2/baseq2");
+    fs::create_dir_all(&dir).expect("create dir");
+    let pak = dir.join("pak0.pak");
+    fs::write(&pak, b"pak").expect("write pak");
+    let manifest = dir.join("unused.game");
+    fs::write(
+        &manifest,
+        r#"{"schema":"nitropod.game","version":1,"content":"pak0.pak","engines":{"vitaquake2":{"extension":"xatrix"}}}"#,
+    )
+    .expect("write manifest");
+
+    assert_plain_retroarch_launch(
+        &scratch,
+        &pak,
+        &pak,
+        &scratch.path().join("record-vitaquake2-plain"),
+        "plain",
+        "/opt/cores/base/vitaquake2_libretro.so",
+    );
+    assert_plain_retroarch_launch(
+        &scratch,
+        &manifest,
+        &pak,
+        &scratch.path().join("record-vitaquake2-unused"),
+        "unused-engine-block",
+        "/opt/cores/base/vitaquake2_libretro.so",
+    );
+}
+
+#[test]
+fn legacy_vitaquake2_engine_and_flavors_launch_without_specialization() {
+    let scratch = TempRoot::from_fixture("engines-legacy-vitaquake2");
     configure_distribution(
         &scratch,
         "video_vsync = \"true\"\nlibretro_directory = \"/opt/old/cores\"\n",
@@ -433,175 +509,44 @@ fn vitaquake2_selects_explicit_and_fallback_flavors_and_replaces_libretro_direct
         "1.0",
         "/opt/cores/base/vitaquake2_libretro.so",
         Some("vitaquake2"),
-        Some(vitaquake2_flavors()),
+        Some(
+            parse(
+                r#"{
+                  "baseq2": {"library": "/opt/cores/base/vitaquake2_libretro.so"},
+                  "xatrix": {"library": "/opt/cores/xatrix/vitaquake2-xatrix_libretro.so", "libretroDirectory": "/opt/custom/xatrix"},
+                  "rogue": {"library": "/opt/cores/rogue/vitaquake2-rogue_libretro.so"}
+                }"#,
+            )
+            .expect("legacy flavors json"),
+        ),
     );
-
-    let base_dir = scratch.path().join("roms/quake2/baseq2");
-    fs::create_dir_all(&base_dir).expect("create baseq2 dir");
-    fs::write(base_dir.join("pak0.pak"), b"pak").expect("write base pak");
-    let explicit_override = base_dir.join("xatrix.game");
-    fs::write(
-        &explicit_override,
-        r#"{"schema":"nitropod.game","version":1,"content":"pak0.pak","engines":{"vitaquake2":{"extension":"xatrix"}}}"#,
-    )
-    .expect("write xatrix manifest");
-    let record_xatrix = scratch.path().join("record-vq2-xatrix");
-    let out_xatrix = run_cli(&scratch, &explicit_override, &record_xatrix);
-    assert_eq!(
-        out_xatrix.status.code(),
-        Some(0),
-        "stderr: {}",
-        String::from_utf8_lossy(&out_xatrix.stderr)
-    );
-    let args_xatrix = recorded_arguments(&record_xatrix);
-    assert_eq!(args_xatrix[0], "-L");
-    assert_eq!(
-        args_xatrix[1],
-        "/opt/cores/xatrix/vitaquake2-xatrix_libretro.so"
-    );
-    let cfg_xatrix =
-        fs::read_to_string(launch_dir_from_arguments(&args_xatrix).join("retroarch.cfg"))
-            .expect("xatrix cfg");
-    assert_eq!(
-        cfg_xatrix
-            .lines()
-            .filter(|line| line.starts_with("libretro_directory = "))
-            .collect::<Vec<_>>(),
-        vec!["libretro_directory = \"/opt/custom/xatrix\""]
-    );
-
-    let rogue_dir = scratch.path().join("roms/quake2/rogue");
-    fs::create_dir_all(&rogue_dir).expect("create rogue dir");
-    let rogue_pak = rogue_dir.join("pak0.pak");
-    fs::write(&rogue_pak, b"pak").expect("write rogue pak");
-    let record_plain = scratch.path().join("record-vq2-plain");
-    let out_plain = run_cli(&scratch, &rogue_pak, &record_plain);
-    assert_eq!(
-        out_plain.status.code(),
-        Some(0),
-        "stderr: {}",
-        String::from_utf8_lossy(&out_plain.stderr)
-    );
-    let args_plain = recorded_arguments(&record_plain);
-    assert_eq!(
-        args_plain[1],
-        "/opt/cores/rogue/vitaquake2-rogue_libretro.so"
-    );
-    let cfg_plain =
-        fs::read_to_string(launch_dir_from_arguments(&args_plain).join("retroarch.cfg"))
-            .expect("plain cfg");
-    assert_eq!(
-        cfg_plain
-            .lines()
-            .filter(|line| line.starts_with("libretro_directory = "))
-            .collect::<Vec<_>>(),
-        vec!["libretro_directory = \"/opt/cores/rogue\""]
-    );
-
-    let rogue_omitted = rogue_dir.join("rogue.game");
-    fs::write(&rogue_omitted, r#"{"schema":"nitropod.game","version":1}"#)
-        .expect("write rogue omitted");
-    let record_omitted = scratch.path().join("record-vq2-omitted");
-    let out_omitted = run_cli(&scratch, &rogue_omitted, &record_omitted);
-    assert_eq!(
-        out_omitted.status.code(),
-        Some(0),
-        "stderr: {}",
-        String::from_utf8_lossy(&out_omitted.stderr)
-    );
-    let args_omitted = recorded_arguments(&record_omitted);
-    assert_eq!(
-        args_omitted[1],
-        "/opt/cores/rogue/vitaquake2-rogue_libretro.so"
-    );
-    assert_eq!(
-        args_omitted.last().map(String::as_str),
-        Some(rogue_dir.to_string_lossy().as_ref())
-    );
-}
-
-#[test]
-fn vitaquake2_rejects_unknown_extension_missing_flavors_and_bad_config() {
-    let scratch = TempRoot::from_fixture("engines-vq2-neg");
-    configure_distribution(&scratch, "video_vsync = \"true\"\n");
-    configure_core(
-        &scratch,
-        "vitaquake2",
-        "1.0",
-        "/opt/cores/base/vitaquake2_libretro.so",
-        Some("vitaquake2"),
-        Some(vitaquake2_flavors()),
-    );
-    let dir = scratch.path().join("roms/quake2/unknown_mod");
+    let dir = scratch.path().join("roms/quake2/baseq2");
     fs::create_dir_all(&dir).expect("create dir");
     let pak = dir.join("pak0.pak");
     fs::write(&pak, b"pak").expect("write pak");
-
-    let cases = [
-        (
-            "unknown_extension",
-            r#"{"schema":"nitropod.game","version":1,"content":"pak0.pak","engines":{"vitaquake2":{"extension":"ctf"}}}"#,
-            Some("baseq2, rogue, xatrix"),
-        ),
-        (
-            "empty_extension",
-            r#"{"schema":"nitropod.game","version":1,"content":"pak0.pak","engines":{"vitaquake2":{"extension":""}}}"#,
-            None,
-        ),
-        (
-            "non_string_extension",
-            r#"{"schema":"nitropod.game","version":1,"content":"pak0.pak","engines":{"vitaquake2":{"extension":12}}}"#,
-            None,
-        ),
-        (
-            "unknown_field",
-            r#"{"schema":"nitropod.game","version":1,"content":"pak0.pak","engines":{"vitaquake2":{"extension":"baseq2","extra":true}}}"#,
-            None,
-        ),
-    ];
-    for (label, body, expected_known) in cases {
-        let manifest = dir.join(format!("{label}.game"));
-        fs::write(&manifest, body).expect("write manifest");
-        let record = scratch.path().join(format!("record-{label}"));
-        let output = run_cli(&scratch, &manifest, &record);
-        let message = assert_config_error_exit_78(output, &record, label);
-        if let Some(known) = expected_known {
-            assert!(
-                message.contains(known),
-                "case {} message {:?} missing known flavors {:?}",
-                label,
-                message,
-                known
-            );
-        }
-    }
-
-    let record_dir = scratch.path().join("record-unknown-dir");
-    let out_dir = run_cli(&scratch, &pak, &record_dir);
-    let dir_msg = assert_config_error_exit_78(out_dir, &record_dir, "unknown_dir_fallback");
-    assert!(
-        dir_msg.contains("baseq2, rogue, xatrix"),
-        "message {:?} missing known flavors",
-        dir_msg
-    );
-
-    configure_core(
-        &scratch,
-        "vitaquake2",
-        "1.0",
-        "/opt/cores/base/vitaquake2_libretro.so",
-        Some("vitaquake2"),
-        None,
-    );
-    let manifest_no_flavors = dir.join("missing_flavors.game");
+    let manifest = dir.join("legacy.game");
     fs::write(
-        &manifest_no_flavors,
-        r#"{"schema":"nitropod.game","version":1,"content":"pak0.pak","engines":{"vitaquake2":{"extension":"baseq2"}}}"#,
+        &manifest,
+        r#"{"schema":"nitropod.game","version":1,"content":"pak0.pak","engines":{"vitaquake2":{"extension":"xatrix"}}}"#,
     )
-    .expect("write missing flavors manifest");
-    let record_no_flavors = scratch.path().join("record-missing-flavors");
-    let out_no_flavors = run_cli(&scratch, &manifest_no_flavors, &record_no_flavors);
-    assert_config_error_exit_78(out_no_flavors, &record_no_flavors, "missing_flavors");
+    .expect("write manifest");
+
+    assert_plain_retroarch_launch(
+        &scratch,
+        &pak,
+        &pak,
+        &scratch.path().join("record-vitaquake2-legacy-plain"),
+        "legacy-plain",
+        "/opt/cores/base/vitaquake2_libretro.so",
+    );
+    assert_plain_retroarch_launch(
+        &scratch,
+        &manifest,
+        &pak,
+        &scratch.path().join("record-vitaquake2-legacy"),
+        "legacy-engine-flavors",
+        "/opt/cores/base/vitaquake2_libretro.so",
+    );
 }
 
 #[test]

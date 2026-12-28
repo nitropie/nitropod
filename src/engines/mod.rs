@@ -11,11 +11,9 @@ use std::path::Path;
 mod flavor;
 mod prboom;
 mod vice;
-mod vitaquake2;
 
 pub struct RetroarchSpecializationContext<'a> {
     pub core: &'a RetroarchCore,
-    pub content: &'a Path,
     pub manifest_dir: &'a Path,
     pub engine_config: &'a Json,
     pub launch_dir: &'a Path,
@@ -66,6 +64,5 @@ pub fn default_registry() -> RetroarchSpecializationRegistry<'static> {
     let mut registry = RetroarchSpecializationRegistry::new();
     registry.register(&prboom::PrboomSpecialization);
     registry.register(&vice::ViceSpecialization);
-    registry.register(&vitaquake2::Vitaquake2Specialization);
     registry
 }

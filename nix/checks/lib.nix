@@ -644,14 +644,14 @@ let
       displayName = "Flavors Fixture Core";
     };
     library = "${fceummLibrary}";
-    engine = "vitaquake2";
+    engine = "vice";
     flavors = {
-      baseq2 = {
+      x64 = {
         library = "${fceummLibrary}";
       };
-      xatrix = {
+      xvic = {
         library = "${nestopiaLibrary}";
-        libretroDirectory = "/opt/cores/xatrix";
+        libretroDirectory = "/opt/cores/xvic";
       };
     };
     supportedExtensions = [
@@ -2162,11 +2162,11 @@ let
       missingDocument = !(probedCore ? document);
       engineAbsentWhenUnset = !(fceumm.document ? engine) && !(fceumm.document ? flavors);
       engineFlavorsOk =
-        engineFlavorsCore.document.engine == "vitaquake2"
-        && engineFlavorsCore.document.flavors.baseq2.library == "${fceummLibrary}"
-        && !(engineFlavorsCore.document.flavors.baseq2 ? libretroDirectory)
-        && engineFlavorsCore.document.flavors.xatrix.library == "${nestopiaLibrary}"
-        && engineFlavorsCore.document.flavors.xatrix.libretroDirectory == "/opt/cores/xatrix";
+        engineFlavorsCore.document.engine == "vice"
+        && engineFlavorsCore.document.flavors.x64.library == "${fceummLibrary}"
+        && !(engineFlavorsCore.document.flavors.x64 ? libretroDirectory)
+        && engineFlavorsCore.document.flavors.xvic.library == "${nestopiaLibrary}"
+        && engineFlavorsCore.document.flavors.xvic.libretroDirectory == "/opt/cores/xvic";
       invalidRef = builtins.tryEval (probedCore.optionRef "bad.key");
       emptyRef = builtins.tryEval (probedCore.optionRef "");
       manualMissingRef = builtins.tryEval (fceumm.optionRef "missing");
