@@ -13,6 +13,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::RwLock;
 
 use support::TempRoot;
 
@@ -20,7 +21,7 @@ use support::TempRoot;
 use std::io::{Read, Write};
 #[cfg(unix)]
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 use std::os::unix::fs::symlink;
 #[cfg(unix)]
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
@@ -52,6 +53,20 @@ use std::process::Child;
 #[cfg(unix)]
 use std::time::{Duration, SystemTime};
 
+static COMMAND_LOCK: RwLock<()> = RwLock::new(());
+
+fn write_executable(path: &Path, contents: impl AsRef<[u8]>) {
+    let _guard = COMMAND_LOCK.write().expect("lock executable write");
+    fs::write(path, contents).expect("write executable stub");
+    #[cfg(unix)]
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).expect("chmod executable stub");
+}
+
+fn with_command_lock<T>(run: impl FnOnce() -> T) -> T {
+    let _guard = COMMAND_LOCK.read().expect("lock command spawns");
+    run()
+}
+
 fn runtime_base(scratch: &TempRoot, name: &str) -> PathBuf {
     let base = scratch.path().join(name);
     fs::create_dir(&base).expect("create runtime base");
@@ -64,19 +79,21 @@ fn spawn_runtime_child(
     scratch: &TempRoot,
 ) -> std::process::Output {
     let executable = std::env::current_exe().expect("current test executable");
-    Command::new(executable)
-        .args([
-            "--ignored",
-            "--exact",
-            "launch_runtime_child",
-            "--nocapture",
-        ])
-        .env("LAUNCH_CHILD_MODE", mode)
-        .env("LAUNCH_CHILD_EXPECT_BASE", expected_base)
-        .env("XDG_RUNTIME_DIR", expected_base)
-        .env("HOME", scratch.path())
-        .output()
-        .expect("run launch runtime child")
+    with_command_lock(|| {
+        Command::new(executable)
+            .args([
+                "--ignored",
+                "--exact",
+                "launch_runtime_child",
+                "--nocapture",
+            ])
+            .env("LAUNCH_CHILD_MODE", mode)
+            .env("LAUNCH_CHILD_EXPECT_BASE", expected_base)
+            .env("XDG_RUNTIME_DIR", expected_base)
+            .env("HOME", scratch.path())
+            .output()
+    })
+    .expect("run launch runtime child")
 }
 
 #[test]
@@ -105,20 +122,22 @@ fn launch_runtime_creates_private_temp_fallback_when_xdg_unset() {
     fs::set_permissions(&shared_nitropod, fs::Permissions::from_mode(0o755))
         .expect("set sentinel dir mode");
     let executable = std::env::current_exe().expect("current test executable");
-    let output = Command::new(executable)
-        .args([
-            "--ignored",
-            "--exact",
-            "launch_runtime_child",
-            "--nocapture",
-        ])
-        .env("LAUNCH_CHILD_MODE", "fallback")
-        .env("LAUNCH_CHILD_EXPECT_BASE", &fallback)
-        .env("HOME", scratch.path())
-        .env("TMPDIR", &fallback)
-        .env_remove("XDG_RUNTIME_DIR")
-        .output()
-        .expect("run launch runtime fallback child");
+    let output = with_command_lock(|| {
+        Command::new(executable)
+            .args([
+                "--ignored",
+                "--exact",
+                "launch_runtime_child",
+                "--nocapture",
+            ])
+            .env("LAUNCH_CHILD_MODE", "fallback")
+            .env("LAUNCH_CHILD_EXPECT_BASE", &fallback)
+            .env("HOME", scratch.path())
+            .env("TMPDIR", &fallback)
+            .env_remove("XDG_RUNTIME_DIR")
+            .output()
+    })
+    .expect("run launch runtime fallback child");
     assert!(
         output.status.success(),
         "child failed: {}",
@@ -711,25 +730,24 @@ fn launch_exec_passes_literal_argv_and_exit_status() {
     let runtime_base = runtime_base(&scratch, "runtime");
     let script = scratch.path().join("record-emulator");
     let record = scratch.path().join("recorded-argv");
-    fs::write(
+    write_executable(
         &script,
         format!(
             "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"{}\"\nexit 7\n",
             record.display()
         ),
-    )
-    .expect("write stub emulator");
-    #[cfg(unix)]
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("chmod stub");
+    );
     let executable = std::env::current_exe().expect("current test executable");
-    let output = Command::new(executable)
-        .args(["--ignored", "--exact", "launch_exec_child", "--nocapture"])
-        .env("LAUNCH_CHILD_PROGRAM", &script)
-        .env("LAUNCH_CHILD_ROM", "/games/My Game (USA;1).nes")
-        .env("XDG_RUNTIME_DIR", &runtime_base)
-        .env("HOME", scratch.path())
-        .output()
-        .expect("run launch exec child");
+    let output = with_command_lock(|| {
+        Command::new(executable)
+            .args(["--ignored", "--exact", "launch_exec_child", "--nocapture"])
+            .env("LAUNCH_CHILD_PROGRAM", &script)
+            .env("LAUNCH_CHILD_ROM", "/games/My Game (USA;1).nes")
+            .env("XDG_RUNTIME_DIR", &runtime_base)
+            .env("HOME", scratch.path())
+            .output()
+    })
+    .expect("run launch exec child");
     assert_eq!(
         output.status.code(),
         Some(7),
@@ -769,9 +787,7 @@ fn launch_exec_rejects_malformed_executable_without_shell() {
     let fixture =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/launch/malformed-executable");
     let malformed = scratch.path().join("malformed-emulator");
-    fs::copy(&fixture, &malformed).expect("copy malformed fixture");
-    fs::set_permissions(&malformed, fs::Permissions::from_mode(0o755))
-        .expect("chmod malformed fixture");
+    symlink(&fixture, &malformed).expect("symlink malformed fixture");
     let marker = scratch.path().join("malformed-marker");
     let executable = std::env::current_exe().expect("current test executable");
     let cases = [
@@ -797,7 +813,7 @@ fn launch_exec_rejects_malformed_executable_without_shell() {
         if let Some(path) = path {
             command.env("PATH", path);
         }
-        let output = command.output().expect("run malformed child");
+        let output = with_command_lock(|| command.output()).expect("run malformed child");
         assert!(
             output.status.success(),
             "program {:?} status {:?}, stderr: {}",
@@ -917,12 +933,10 @@ fn prepare_retroarch_launch_root(
     null_policy: bool,
 ) -> (PathBuf, PathBuf, PathBuf) {
     let wrapper = scratch.path().join("emulator-wrapper.sh");
-    fs::write(
+    write_executable(
         &wrapper,
         "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$LAUNCH_STDIN_ARGV_RECORD\"\nexec \"$LAUNCH_STDIN_TEST_BIN\" --ignored --exact launch_stdin_probe_child --nocapture\n",
-    )
-    .expect("write wrapper");
-    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).expect("chmod wrapper");
+    );
     let base_dir = scratch.path().join("base");
     fs::create_dir_all(&base_dir).expect("create base dir");
     let base_config = base_dir.join("retroarch.cfg");
@@ -1002,7 +1016,7 @@ fn run_stdin_cli_case(label: &str, null_policy: bool) {
         .env("LAUNCH_STDIN_TEST_BIN", &test_bin)
         .env("LAUNCH_STDIN_ARGV_RECORD", &argv_record)
         .env("LAUNCH_STDIN_PROBE_RECORD", &probe_record);
-    let child = command.spawn().expect("spawn nitropod run");
+    let child = with_command_lock(|| command.spawn()).expect("spawn nitropod run");
     let spawned_pid = child.id();
     let output = child.wait_with_output().expect("wait nitropod run");
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -1115,17 +1129,19 @@ fn launch_stdin_probe_child() {
 fn launch_stdin_closed_fd_branch_reaches_devnull_without_cloexec() {
     let scratch = TempRoot::from_fixture("launch-stdin-closed-branch");
     let test_bin = std::env::current_exe().expect("current test executable");
-    let output = Command::new(test_bin)
-        .args([
-            "--ignored",
-            "--exact",
-            "launch_stdin_closed_branch_child",
-            "--nocapture",
-        ])
-        .env("LAUNCH_STDIN_CLOSED_BRANCH", "1")
-        .env("HOME", scratch.path())
-        .output()
-        .expect("run closed branch child");
+    let output = with_command_lock(|| {
+        Command::new(test_bin)
+            .args([
+                "--ignored",
+                "--exact",
+                "launch_stdin_closed_branch_child",
+                "--nocapture",
+            ])
+            .env("LAUNCH_STDIN_CLOSED_BRANCH", "1")
+            .env("HOME", scratch.path())
+            .output()
+    })
+    .expect("run closed branch child");
     assert!(
         output.status.success(),
         "closed branch child failed: {}",
@@ -1176,19 +1192,21 @@ fn launch_stdin_closed_fd_exec_reaches_devnull() {
     let runtime_base = runtime_base(&scratch, "runtime");
     let record = scratch.path().join("probe-record.txt");
     let test_bin = std::env::current_exe().expect("current test executable");
-    let child = Command::new(test_bin)
-        .args([
-            "--ignored",
-            "--exact",
-            "launch_stdin_closed_exec_child",
-            "--nocapture",
-        ])
-        .env("LAUNCH_STDIN_CLOSED_EXEC", "1")
-        .env("LAUNCH_STDIN_PROBE_RECORD", &record)
-        .env("XDG_RUNTIME_DIR", &runtime_base)
-        .env("HOME", scratch.path())
-        .spawn()
-        .expect("spawn closed exec child");
+    let child = with_command_lock(|| {
+        Command::new(test_bin)
+            .args([
+                "--ignored",
+                "--exact",
+                "launch_stdin_closed_exec_child",
+                "--nocapture",
+            ])
+            .env("LAUNCH_STDIN_CLOSED_EXEC", "1")
+            .env("LAUNCH_STDIN_PROBE_RECORD", &record)
+            .env("XDG_RUNTIME_DIR", &runtime_base)
+            .env("HOME", scratch.path())
+            .spawn()
+    })
+    .expect("spawn closed exec child");
     let spawned_pid = child.id();
     let output = child.wait_with_output().expect("wait closed exec child");
     assert!(
@@ -1235,19 +1253,21 @@ fn launch_stdin_null_missing_executable_preserves_classification() {
     let runtime_base = runtime_base(&scratch, "runtime");
     let missing = scratch.path().join("missing-emulator");
     let test_bin = std::env::current_exe().expect("current test executable");
-    let output = Command::new(test_bin)
-        .args([
-            "--ignored",
-            "--exact",
-            "launch_stdin_null_missing_child",
-            "--nocapture",
-        ])
-        .env("LAUNCH_STDIN_NULL_MISSING", "1")
-        .env("LAUNCH_STDIN_NULL_MISSING_PROGRAM", &missing)
-        .env("XDG_RUNTIME_DIR", &runtime_base)
-        .env("HOME", scratch.path())
-        .output()
-        .expect("run null missing child");
+    let output = with_command_lock(|| {
+        Command::new(test_bin)
+            .args([
+                "--ignored",
+                "--exact",
+                "launch_stdin_null_missing_child",
+                "--nocapture",
+            ])
+            .env("LAUNCH_STDIN_NULL_MISSING", "1")
+            .env("LAUNCH_STDIN_NULL_MISSING_PROGRAM", &missing)
+            .env("XDG_RUNTIME_DIR", &runtime_base)
+            .env("HOME", scratch.path())
+            .output()
+    })
+    .expect("run null missing child");
     assert!(
         output.status.success(),
         "null missing child failed: {}",
@@ -1293,31 +1313,30 @@ fn launch_stdin_null_path_search_skips_non_executable_entry() {
     let second = scratch.path().join("second");
     fs::create_dir(&second).expect("create second PATH dir");
     let record = scratch.path().join("recorded");
-    fs::write(
-        second.join("emulator"),
+    write_executable(
+        &second.join("emulator"),
         format!(
             "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"{}\"\nexit 5\n",
             record.display()
         ),
-    )
-    .expect("write executable stub");
-    fs::set_permissions(second.join("emulator"), fs::Permissions::from_mode(0o755))
-        .expect("chmod executable stub");
+    );
     let path_value = format!("{}:{}", first.display(), second.display());
     let test_bin = std::env::current_exe().expect("current test executable");
-    let output = Command::new(test_bin)
-        .args([
-            "--ignored",
-            "--exact",
-            "launch_path_search_child",
-            "--nocapture",
-        ])
-        .env("LAUNCH_PATH_CHILD_MODE", "null-two-entry")
-        .env("PATH", &path_value)
-        .env("XDG_RUNTIME_DIR", &runtime_base)
-        .env("HOME", scratch.path())
-        .output()
-        .expect("run null PATH child");
+    let output = with_command_lock(|| {
+        Command::new(test_bin)
+            .args([
+                "--ignored",
+                "--exact",
+                "launch_path_search_child",
+                "--nocapture",
+            ])
+            .env("LAUNCH_PATH_CHILD_MODE", "null-two-entry")
+            .env("PATH", &path_value)
+            .env("XDG_RUNTIME_DIR", &runtime_base)
+            .env("HOME", scratch.path())
+            .output()
+    })
+    .expect("run null PATH child");
     assert_eq!(
         output.status.code(),
         Some(5),
@@ -1340,32 +1359,30 @@ fn launch_exec_searches_path_past_non_executable_entry() {
     let second = scratch.path().join("second");
     fs::create_dir(&second).expect("create second PATH dir");
     let record = scratch.path().join("recorded");
-    fs::write(
-        second.join("emulator"),
+    write_executable(
+        &second.join("emulator"),
         format!(
             "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"{}\"\nexit 5\n",
             record.display()
         ),
-    )
-    .expect("write executable stub");
-    #[cfg(unix)]
-    fs::set_permissions(second.join("emulator"), fs::Permissions::from_mode(0o755))
-        .expect("chmod executable stub");
+    );
     let path_value = format!("{}:{}", first.display(), second.display());
     let executable = std::env::current_exe().expect("current test executable");
-    let output = Command::new(executable)
-        .args([
-            "--ignored",
-            "--exact",
-            "launch_path_search_child",
-            "--nocapture",
-        ])
-        .env("LAUNCH_PATH_CHILD_MODE", "two-entry")
-        .env("PATH", &path_value)
-        .env("XDG_RUNTIME_DIR", &runtime_base)
-        .env("HOME", scratch.path())
-        .output()
-        .expect("run path search child");
+    let output = with_command_lock(|| {
+        Command::new(executable)
+            .args([
+                "--ignored",
+                "--exact",
+                "launch_path_search_child",
+                "--nocapture",
+            ])
+            .env("LAUNCH_PATH_CHILD_MODE", "two-entry")
+            .env("PATH", &path_value)
+            .env("XDG_RUNTIME_DIR", &runtime_base)
+            .env("HOME", scratch.path())
+            .output()
+    })
+    .expect("run path search child");
     assert_eq!(
         output.status.code(),
         Some(5),
@@ -1387,17 +1404,13 @@ fn launch_exec_skips_inaccessible_path_directory() {
     let second = scratch.path().join("second");
     fs::create_dir(&second).expect("create valid PATH dir");
     let record = scratch.path().join("recorded");
-    fs::write(
-        second.join("emulator"),
+    write_executable(
+        &second.join("emulator"),
         format!(
             "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"{}\"\nexit 3\n",
             record.display()
         ),
-    )
-    .expect("write executable stub");
-    #[cfg(unix)]
-    fs::set_permissions(second.join("emulator"), fs::Permissions::from_mode(0o755))
-        .expect("chmod executable stub");
+    );
     let path_value = format!("{}:{}", blocked.display(), second.display());
     let executable = std::env::current_exe().expect("current test executable");
     let mut command = Command::new(executable);
@@ -1424,7 +1437,7 @@ fn launch_exec_skips_inaccessible_path_directory() {
             .expect("make scratch accessible");
         command.uid(65534).gid(65534);
     }
-    let output = command.output().expect("run denied PATH child");
+    let output = with_command_lock(|| command.output()).expect("run denied PATH child");
     assert_eq!(
         output.status.code(),
         Some(3),
@@ -1441,33 +1454,31 @@ fn launch_exec_handles_empty_path_component() {
     let work = scratch.path().join("work");
     fs::create_dir(&work).expect("create work dir");
     let record = scratch.path().join("recorded");
-    fs::write(
-        work.join("emulator"),
+    write_executable(
+        &work.join("emulator"),
         format!(
             "#!/bin/sh\nprintf 'ran\\n' > \"{}\"\nexit 4\n",
             record.display()
         ),
-    )
-    .expect("write cwd stub");
-    #[cfg(unix)]
-    fs::set_permissions(work.join("emulator"), fs::Permissions::from_mode(0o755))
-        .expect("chmod cwd stub");
+    );
     let path_value = format!(":{}", scratch.path().join("missing").display());
     let executable = std::env::current_exe().expect("current test executable");
-    let output = Command::new(executable)
-        .args([
-            "--ignored",
-            "--exact",
-            "launch_path_search_child",
-            "--nocapture",
-        ])
-        .current_dir(&work)
-        .env("LAUNCH_PATH_CHILD_MODE", "empty-component")
-        .env("PATH", &path_value)
-        .env("XDG_RUNTIME_DIR", &runtime_base)
-        .env("HOME", scratch.path())
-        .output()
-        .expect("run empty PATH child");
+    let output = with_command_lock(|| {
+        Command::new(executable)
+            .args([
+                "--ignored",
+                "--exact",
+                "launch_path_search_child",
+                "--nocapture",
+            ])
+            .current_dir(&work)
+            .env("LAUNCH_PATH_CHILD_MODE", "empty-component")
+            .env("PATH", &path_value)
+            .env("XDG_RUNTIME_DIR", &runtime_base)
+            .env("HOME", scratch.path())
+            .output()
+    })
+    .expect("run empty PATH child");
     assert_eq!(
         output.status.code(),
         Some(4),
@@ -1482,19 +1493,21 @@ fn launch_exec_uses_default_path_when_path_unset() {
     let scratch = TempRoot::from_fixture("launch-path-default");
     let runtime_base = runtime_base(&scratch, "runtime");
     let executable = std::env::current_exe().expect("current test executable");
-    let output = Command::new(executable)
-        .args([
-            "--ignored",
-            "--exact",
-            "launch_path_search_child",
-            "--nocapture",
-        ])
-        .env("LAUNCH_PATH_CHILD_MODE", "default")
-        .env("XDG_RUNTIME_DIR", &runtime_base)
-        .env("HOME", scratch.path())
-        .env_remove("PATH")
-        .output()
-        .expect("run default PATH child");
+    let output = with_command_lock(|| {
+        Command::new(executable)
+            .args([
+                "--ignored",
+                "--exact",
+                "launch_path_search_child",
+                "--nocapture",
+            ])
+            .env("LAUNCH_PATH_CHILD_MODE", "default")
+            .env("XDG_RUNTIME_DIR", &runtime_base)
+            .env("HOME", scratch.path())
+            .env_remove("PATH")
+            .output()
+    })
+    .expect("run default PATH child");
     assert_eq!(
         output.status.code(),
         Some(6),
@@ -1536,32 +1549,32 @@ fn launch_exec_substitutes_non_utf8_rom_bytes() {
     let runtime_base = runtime_base(&scratch, "runtime");
     let script = scratch.path().join("record-emulator");
     let record = scratch.path().join("recorded");
-    fs::write(
+    write_executable(
         &script,
         format!(
             "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"{}\"\nexit 9\n",
             record.display()
         ),
-    )
-    .expect("write stub emulator");
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("chmod stub");
+    );
     let rom = scratch
         .path()
         .join(OsString::from_vec(b"rom-\xff.nes".to_vec()));
     let executable = std::env::current_exe().expect("current test executable");
-    let output = Command::new(executable)
-        .args([
-            "--ignored",
-            "--exact",
-            "launch_non_utf8_child",
-            "--nocapture",
-        ])
-        .env("LAUNCH_CHILD_PROGRAM", &script)
-        .env("LAUNCH_CHILD_ROM", &rom)
-        .env("XDG_RUNTIME_DIR", &runtime_base)
-        .env("HOME", scratch.path())
-        .output()
-        .expect("run non-utf8 child");
+    let output = with_command_lock(|| {
+        Command::new(executable)
+            .args([
+                "--ignored",
+                "--exact",
+                "launch_non_utf8_child",
+                "--nocapture",
+            ])
+            .env("LAUNCH_CHILD_PROGRAM", &script)
+            .env("LAUNCH_CHILD_ROM", &rom)
+            .env("XDG_RUNTIME_DIR", &runtime_base)
+            .env("HOME", scratch.path())
+            .output()
+    })
+    .expect("run non-utf8 child");
     assert_eq!(
         output.status.code(),
         Some(9),
@@ -1638,18 +1651,20 @@ struct ChildGuard(Child);
 impl ChildGuard {
     fn start() -> Self {
         let executable = std::env::current_exe().expect("current test executable");
-        let child = Command::new(executable)
-            .args([
-                "--ignored",
-                "--exact",
-                "launch_sweep_sleep_child",
-                "--nocapture",
-            ])
-            .env("LAUNCH_SWEEP_SLEEP_CHILD", "1")
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .expect("spawn sleeping child");
+        let child = with_command_lock(|| {
+            Command::new(executable)
+                .args([
+                    "--ignored",
+                    "--exact",
+                    "launch_sweep_sleep_child",
+                    "--nocapture",
+                ])
+                .env("LAUNCH_SWEEP_SLEEP_CHILD", "1")
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+        })
+        .expect("spawn sleeping child");
         Self(child)
     }
 
@@ -1943,12 +1958,10 @@ fn launch_sweep_reports_unreadable_entry_and_preserves_exec_exit_and_signal_stat
     };
 
     let stub = scratch.path().join("stub-emulator.sh");
-    fs::write(
+    write_executable(
         &stub,
         "#!/bin/sh\ncase \"$1\" in\n0) exit 0 ;;\n3) exit 3 ;;\nsignal) kill -TERM $$ ;;\n*) exit 99 ;;\nesac\n",
-    )
-    .expect("write stub emulator");
-    fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).expect("chmod stub emulator");
+    );
 
     let executable = std::env::current_exe().expect("current test executable");
     let mut previous_launch: Option<PathBuf> = None;
@@ -1958,20 +1971,22 @@ fn launch_sweep_reports_unreadable_entry_and_preserves_exec_exit_and_signal_stat
         ("signal", None, Some(15)),
     ] {
         let launch_record = scratch.path().join(format!("launch-dir-{mode}"));
-        let output = Command::new(&executable)
-            .args([
-                "--ignored",
-                "--exact",
-                "launch_sweep_exec_child",
-                "--nocapture",
-            ])
-            .env("LAUNCH_CHILD_PROGRAM", &stub)
-            .env("LAUNCH_CHILD_EXIT_MODE", mode)
-            .env("LAUNCH_CHILD_LAUNCH_DIR_RECORD", &launch_record)
-            .env("XDG_RUNTIME_DIR", &xdg)
-            .env("HOME", scratch.path())
-            .output()
-            .expect("run sweep exec child");
+        let output = with_command_lock(|| {
+            Command::new(&executable)
+                .args([
+                    "--ignored",
+                    "--exact",
+                    "launch_sweep_exec_child",
+                    "--nocapture",
+                ])
+                .env("LAUNCH_CHILD_PROGRAM", &stub)
+                .env("LAUNCH_CHILD_EXIT_MODE", mode)
+                .env("LAUNCH_CHILD_LAUNCH_DIR_RECORD", &launch_record)
+                .env("XDG_RUNTIME_DIR", &xdg)
+                .env("HOME", scratch.path())
+                .output()
+        })
+        .expect("run sweep exec child");
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(
             stderr.contains("nitropod launch sweep failed"),
