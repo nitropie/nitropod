@@ -242,6 +242,9 @@ fn prboom_game_manifest_stages_sorted_cfg_alongside_prboom_wad() {
     fs::write(&iwad, b"iwad").expect("write iwad");
     fs::write(game_dir.join("SIGIL_COMPAT_v1_21.wad"), b"pwad1").expect("write pwad1");
     fs::write(game_dir.join("JPTR_FIX.WAD"), b"pwad2").expect("write pwad2");
+    fs::write(game_dir.join("SIGIL.deh"), b"deh").expect("write deh");
+    fs::create_dir_all(game_dir.join("music")).expect("create music dir");
+    fs::write(game_dir.join("music/e1m1.ogg"), b"ogg").expect("write music");
     let manifest = game_dir.join("SIGIL.game");
     fs::write(
         &manifest,
@@ -255,7 +258,15 @@ fn prboom_game_manifest_stages_sorted_cfg_alongside_prboom_wad() {
                 "wadfile_2": "JPTR_FIX.WAD",
                 "default_compatibility_level": "3",
                 "wadfile_1": "SIGIL_COMPAT_v1_21.wad",
-                "screen_multiply": "2"
+                "screen_multiply": "2",
+                "dehfile_1": "SIGIL.deh",
+                "mus_e1m1": "music/e1m1.ogg",
+                "mouse_sensitivity": "7",
+                "mus_load_external": "../external",
+                "mus_pause_opt": "2",
+                "mus_opl_gain": "3",
+                "chatmacro0": "hello",
+                "demo_smoothturns": "1"
               }
             }
           }
@@ -279,7 +290,15 @@ fn prboom_game_manifest_stages_sorted_cfg_alongside_prboom_wad() {
     let launch_dir = launch_dir_from_arguments(&arguments);
     let cfg_bytes = fs::read(launch_dir.join("system/prboom.cfg")).expect("prboom.cfg");
     let expected = concat!(
+        "chatmacro0\t\"hello\"\n",
         "default_compatibility_level\t\"3\"\n",
+        "dehfile_1\t\"SIGIL.deh\"\n",
+        "demo_smoothturns\t\"1\"\n",
+        "mouse_sensitivity\t\"7\"\n",
+        "mus_e1m1\t\"music/e1m1.ogg\"\n",
+        "mus_load_external\t\"../external\"\n",
+        "mus_opl_gain\t\"3\"\n",
+        "mus_pause_opt\t\"2\"\n",
         "screen_multiply\t\"2\"\n",
         "wadfile_1\t\"SIGIL_COMPAT_v1_21.wad\"\n",
         "wadfile_2\t\"JPTR_FIX.WAD\"\n",
@@ -333,6 +352,33 @@ fn prboom_plain_wad_still_stages_empty_cfg_and_sets_system_directory() {
     )));
 }
 
+fn manifest_with_prboom_config(key: &str, value: &str) -> String {
+    let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
+    format!(
+        r#"{{"schema":"nitropod.game","version":1,"content":"doom1.wad","engines":{{"prboom":{{"config":{{"{key}":"{escaped}"}}}}}}}}"#
+    )
+}
+
+fn contains_prboom_cfg(path: &Path) -> bool {
+    if !path.exists() {
+        return false;
+    }
+    let mut pending = vec![path.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        for entry in fs::read_dir(&directory).expect("read directory") {
+            let entry = entry.expect("read entry");
+            let entry_path = entry.path();
+            if entry_path.file_name().and_then(|name| name.to_str()) == Some("prboom.cfg") {
+                return true;
+            }
+            if entry.file_type().expect("entry type").is_dir() {
+                pending.push(entry_path);
+            }
+        }
+    }
+    false
+}
+
 #[test]
 fn prboom_rejects_injection_traversal_and_malformed_config() {
     let scratch = TempRoot::from_fixture("engines-prboom-neg");
@@ -375,18 +421,6 @@ fn prboom_rejects_injection_traversal_and_malformed_config() {
             r#"{"schema":"nitropod.game","version":1,"content":"doom1.wad","engines":{"prboom":{"config":{"":"1"}}}}"#,
         ),
         (
-            "wadfile_traversal",
-            r#"{"schema":"nitropod.game","version":1,"content":"doom1.wad","engines":{"prboom":{"config":{"wadfile_1":"../evil.wad"}}}}"#,
-        ),
-        (
-            "wadfile_absolute",
-            r#"{"schema":"nitropod.game","version":1,"content":"doom1.wad","engines":{"prboom":{"config":{"wadfile_1":"/etc/passwd"}}}}"#,
-        ),
-        (
-            "wadfile_backslash",
-            r#"{"schema":"nitropod.game","version":1,"content":"doom1.wad","engines":{"prboom":{"config":{"wadfile_1":"sub\\evil.wad"}}}}"#,
-        ),
-        (
             "non_string_value",
             r#"{"schema":"nitropod.game","version":1,"content":"doom1.wad","engines":{"prboom":{"config":{"screen_multiply":2}}}}"#,
         ),
@@ -406,6 +440,73 @@ fn prboom_rejects_injection_traversal_and_malformed_config() {
         let record = scratch.path().join(format!("record-{label}"));
         let output = run_cli(&scratch, &manifest, &record);
         assert_config_error_exit_78(output, &record, label);
+    }
+
+    let path_keys = [
+        "wadfile_1",
+        "dehfile_1",
+        "mus_e1m1",
+        "snd_soundfont",
+        "timidity_cfg",
+        "screenshot_dir",
+    ];
+    let mut bad_values = vec![
+        ("traversal", "../x"),
+        ("absolute", "/etc/passwd"),
+        ("backslash", r"sub\evil"),
+    ];
+    #[cfg(unix)]
+    {
+        let outside = scratch.path().join("outside-manifest");
+        fs::create_dir_all(&outside).expect("create outside dir");
+        fs::write(outside.join("escape.dat"), b"outside").expect("write outside");
+        std::os::unix::fs::symlink(outside.join("escape.dat"), game_dir.join("escape_link"))
+            .expect("symlink escape");
+        bad_values.push(("symlink", "escape_link"));
+    }
+    let mut path_cases = Vec::new();
+    for &key in &path_keys {
+        for (kind, value) in &bad_values {
+            path_cases.push((
+                format!("{key}_{kind}"),
+                key,
+                manifest_with_prboom_config(key, value),
+            ));
+        }
+    }
+    for (label, key, body) in path_cases {
+        let manifest = game_dir.join(format!("{label}.game"));
+        fs::write(&manifest, body).expect("write manifest");
+        let record = scratch.path().join(format!("record-{label}"));
+        let output = run_cli(&scratch, &manifest, &record);
+        let error = assert_config_error_exit_78(output, &record, &label);
+        assert!(
+            error.contains(key),
+            "case {label}: error message must name the key: {error}"
+        );
+        assert!(
+            !contains_prboom_cfg(&scratch.path().join("runtime")),
+            "case {label}: prboom.cfg must not be staged on failure"
+        );
+    }
+
+    for &key in &path_keys {
+        let file_name = format!("local-{key}.dat");
+        fs::write(game_dir.join(&file_name), b"local").expect("write local file");
+        let label = format!("valid_{key}");
+        let manifest = game_dir.join(format!("{label}.game"));
+        fs::write(&manifest, manifest_with_prboom_config(key, &file_name)).expect("write manifest");
+        let record = scratch.path().join(format!("record-{label}"));
+        let output = run_cli(&scratch, &manifest, &record);
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "case {label} stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let launch_dir = launch_dir_from_arguments(&recorded_arguments(&record));
+        let cfg = fs::read_to_string(launch_dir.join("system/prboom.cfg")).expect("prboom.cfg");
+        assert_eq!(cfg, format!("{key}\t\"{file_name}\"\n"), "case {label}");
     }
 }
 

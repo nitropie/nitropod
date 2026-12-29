@@ -211,7 +211,11 @@ pub(crate) fn confined_path(base: &Path, name: &str, action: &str) -> Result<Pat
     Ok(path)
 }
 
-fn check_existing_confinement(base: &Path, target: &Path, action: &str) -> Result<(), String> {
+pub(crate) fn check_existing_confinement(
+    base: &Path,
+    target: &Path,
+    action: &str,
+) -> Result<(), String> {
     let canonical_base = match fs::canonicalize(base) {
         Ok(path) => path,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),

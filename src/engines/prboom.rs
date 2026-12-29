@@ -3,7 +3,7 @@
 use crate::engines::{
     RetroarchCoreSpecialization, RetroarchSpecializationContext, RetroarchSpecializationOutput,
 };
-use crate::game::confined_path;
+use crate::game::{check_existing_confinement, confined_path};
 use crate::handler::{HandlerError, LaunchFile};
 
 pub(crate) struct PrboomSpecialization;
@@ -41,13 +41,12 @@ impl RetroarchCoreSpecialization for PrboomSpecialization {
                     HandlerError::config(format!("prboom config key \"{}\" must be a string", key))
                 })?;
                 validate_prboom_value(key, text)?;
-                if key.starts_with("wadfile_") {
-                    confined_path(
-                        ctx.manifest_dir,
-                        text,
-                        &format!("prboom config key \"{}\"", key),
-                    )
-                    .map_err(HandlerError::config)?;
+                if is_prboom_path_key(key) {
+                    let action = format!("prboom config key \"{}\"", key);
+                    let resolved = confined_path(ctx.manifest_dir, text, &action)
+                        .map_err(HandlerError::config)?;
+                    check_existing_confinement(ctx.manifest_dir, &resolved, &action)
+                        .map_err(HandlerError::config)?;
                 }
                 rendered.push_str(key);
                 rendered.push('\t');
@@ -65,6 +64,14 @@ impl RetroarchCoreSpecialization for PrboomSpecialization {
         plan.ensure_system_directory = true;
         Ok(())
     }
+}
+
+fn is_prboom_path_key(key: &str) -> bool {
+    key.starts_with("wadfile_")
+        || key.starts_with("dehfile_")
+        || (key.starts_with("mus_")
+            && !matches!(key, "mus_pause_opt" | "mus_load_external" | "mus_opl_gain"))
+        || matches!(key, "snd_soundfont" | "timidity_cfg" | "screenshot_dir")
 }
 
 fn validate_prboom_key(key: &str) -> Result<(), HandlerError> {
