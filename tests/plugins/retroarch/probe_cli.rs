@@ -1,16 +1,10 @@
 //! Real-binary merge-core CLI success and argument tests.
 
-mod support;
+use crate::support;
 
-#[allow(dead_code)]
-#[path = "support/json.rs"]
-mod support_json;
+use crate::probe_support;
 
-#[path = "support/probe.rs"]
-mod probe_support;
-
-#[path = "support/probe_cli.rs"]
-mod probe_cli_support;
+use crate::probe_cli_support;
 
 use nitropod::json::{parse, Json};
 use nitropod::merge_core;
@@ -63,6 +57,7 @@ fn merge_core_cli_writes_stdout_or_output_file_without_root() {
     fs::create_dir_all(&output_dir).expect("create output directory");
     let output_path = output_dir.join("core.json");
     let args = vec![
+        "retroarch".to_string(),
         "merge-core".to_string(),
         "--probe".to_string(),
         probe_path.display().to_string(),
@@ -147,6 +142,7 @@ fn merge_core_cli_rejects_root_with_merge_core_and_usage_errors() {
         vec![
             "--root".to_string(),
             root.clone(),
+            "retroarch".to_string(),
             "merge-core".to_string(),
             "--spec".to_string(),
             spec.clone(),
@@ -154,6 +150,7 @@ fn merge_core_cli_rejects_root_with_merge_core_and_usage_errors() {
             probe.clone(),
         ],
         vec![
+            "retroarch".to_string(),
             "merge-core".to_string(),
             "--root".to_string(),
             root,
@@ -172,7 +169,10 @@ fn merge_core_cli_rejects_root_with_merge_core_and_usage_errors() {
         assert!(message.contains("--root"), "message: {}", message);
     }
 
-    let error = error_document(run_binary(&scratch, &["merge-core".to_string()]));
+    let error = error_document(run_binary(
+        &scratch,
+        &["retroarch".to_string(), "merge-core".to_string()],
+    ));
     assert_eq!(error.get("code").and_then(Json::as_str), Some("usage"));
     assert!(error
         .get("message")
@@ -181,6 +181,7 @@ fn merge_core_cli_rejects_root_with_merge_core_and_usage_errors() {
         .contains("--spec"));
 
     let duplicate = vec![
+        "retroarch".to_string(),
         "merge-core".to_string(),
         "--spec".to_string(),
         spec.clone(),
@@ -196,4 +197,29 @@ fn merge_core_cli_rejects_root_with_merge_core_and_usage_errors() {
         .and_then(Json::as_str)
         .expect("message")
         .contains("--spec may be given only once"));
+}
+
+#[test]
+fn top_level_merge_core_is_rejected() {
+    let scratch = TempRoot::from_fixture("probe-cli-top-level");
+    let (spec_doc, probe_doc) = simple_merge_documents();
+    let (spec_path, probe_path) = write_inputs(&scratch, "top-level", &spec_doc, &probe_doc);
+    let args = vec![
+        "merge-core".to_string(),
+        "--spec".to_string(),
+        spec_path.display().to_string(),
+        "--probe".to_string(),
+        probe_path.display().to_string(),
+    ];
+    let output = run_binary(&scratch, &args);
+    let error = error_document(output);
+    assert_eq!(error.get("code").and_then(Json::as_str), Some("usage"));
+
+    let rooted = vec![
+        "--root".to_string(),
+        scratch.path().display().to_string(),
+        "merge-core".to_string(),
+    ];
+    let error = error_document(run_binary(&scratch, &rooted));
+    assert_eq!(error.get("code").and_then(Json::as_str), Some("usage"));
 }

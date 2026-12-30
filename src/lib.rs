@@ -3,7 +3,6 @@
 pub mod cli;
 mod core_schema;
 pub mod document;
-pub(crate) mod engines;
 pub mod evaluation;
 pub mod game;
 pub mod generic;
@@ -12,10 +11,8 @@ pub mod json;
 pub mod launch;
 pub mod plugin;
 pub(crate) mod plugins;
-mod probe;
 pub mod protocol;
 pub mod repair;
-pub mod retroarch;
 pub mod root;
 pub(crate) mod standalone;
 pub mod yquake2;
@@ -47,16 +44,15 @@ pub use plugin::{
     CatalogView, EffectiveConfig, Fix, Handler, HandlerError, LaunchFile, LaunchLink, LaunchPlan,
     Problem, ProblemKind, ResolvedSelection,
 };
+pub use plugins::retroarch::{merge_core, ProbeError};
 pub use plugins::retroarch::{
     ConfigExposure, ConfigPlacement, CoreChoices, CoreFlavor, CoreMetadata, DistributionMetadata,
     RetroarchCore, RetroarchDistribution, RetroarchTemplate, RETROARCH_CORE_SCHEMA_ID,
     RETROARCH_DISTRIBUTION_SCHEMA_ID, RETROARCH_TEMPLATE_SCHEMA_ID,
 };
-pub use plugins::{handler_for, schema};
-pub use probe::{merge_core, ProbeError};
+pub use plugins::{handler_for, schema, RetroarchHandler};
 pub use protocol::{options_document, presets_document, repair_document, validate_document};
 pub use repair::{repair_preset, RepairResult};
-pub use retroarch::RetroarchHandler;
 pub use root::{Root, StandaloneTemplate, TemplateRef};
 pub use yquake2::{Yquake2Handler, Yquake2Template, YQUAKE2_TEMPLATE_SCHEMA_ID};
 

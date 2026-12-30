@@ -3,11 +3,12 @@
 //! This is the only engine-neutral module that names engines. It supplies the selection-path
 //! grammar, the catalog and document kinds and the handler dispatch the core consumes.
 
-use self::retroarch::RetroarchTemplate;
+use self::retroarch::{RetroarchComposer, RetroarchTemplate};
 use crate::document::DocumentError;
 use crate::document::{
     DocumentKind, GenericExecutable, GenericTemplate, Presentation, Preset, RefKind, SeenIds,
-    CORE_CATALOG_KINDS, CORE_PATH_RULES, GENERIC_EXECUTABLE_SCHEMA_ID, GENERIC_TEMPLATE_SCHEMA_ID,
+    SelectionValue, CORE_CATALOG_KINDS, CORE_PATH_RULES, GENERIC_EXECUTABLE_SCHEMA_ID,
+    GENERIC_TEMPLATE_SCHEMA_ID,
 };
 use crate::generic::GenericHandler;
 use crate::ioquake3::{Ioquake3Handler, Ioquake3Template};
@@ -15,12 +16,23 @@ use crate::json::Json;
 use std::any::Any;
 use std::collections::BTreeMap;
 
-use crate::plugin::{CatalogDocument, CatalogKind, CatalogView, Handler, PathGrammar, PathRule};
-use crate::retroarch::RetroarchHandler;
+use crate::game::GameManifest;
+use crate::plugin::analysis::AnalysisError;
+use crate::plugin::{
+    CatalogDocument, CatalogKind, CatalogView, CliGroup, EffectiveConfig, Handler, HandlerError,
+    LaunchPlan, PathGrammar, PathRule, Problem, ResolvedSelection, RowSpec,
+};
+use crate::root::Root;
 use crate::root::TemplateRef;
 use crate::yquake2::{Yquake2Handler, Yquake2Template};
+use std::collections::BTreeSet;
+use std::path::Path;
 
 pub(crate) mod retroarch;
+
+#[cfg(test)]
+#[path = "retroarch/specialization_tests.rs"]
+mod retroarch_specialization_tests;
 
 const JSON_LOCATION: &str = "<json>";
 
@@ -223,6 +235,76 @@ pub fn handler_for(template: TemplateRef<'_>) -> &'static dyn for<'a> Handler<Te
         Plugin::Yquake2 => &Yquake2Handler,
         Plugin::Ioquake3 => &Ioquake3Handler,
     }
+}
+
+pub struct RetroarchHandler;
+
+impl<'a> Handler<TemplateRef<'a>> for RetroarchHandler {
+    fn compose(
+        &self,
+        catalog: &dyn CatalogView,
+        template: TemplateRef<'a>,
+        effective: &EffectiveConfig,
+        content: &Path,
+        launch_dir: &Path,
+    ) -> Result<LaunchPlan, HandlerError> {
+        let TemplateRef::Retroarch(template) = template else {
+            return Err(requires_retroarch_template());
+        };
+        RetroarchComposer.compose(catalog, template, effective, content, launch_dir)
+    }
+
+    fn compose_for_game(
+        &self,
+        catalog: &dyn CatalogView,
+        template: TemplateRef<'a>,
+        effective: &EffectiveConfig,
+        game: &GameManifest,
+        launch_dir: &Path,
+    ) -> Result<LaunchPlan, HandlerError> {
+        let TemplateRef::Retroarch(template) = template else {
+            return Err(requires_retroarch_template());
+        };
+        RetroarchComposer.compose_for_game(catalog, template, effective, game, launch_dir)
+    }
+}
+
+fn requires_retroarch_template() -> HandlerError {
+    HandlerError::config("retroarch handler requires a retroarch template")
+}
+
+pub(crate) fn cli_groups() -> [&'static CliGroup; 1] {
+    [&retroarch::CLI_GROUP]
+}
+
+pub(crate) fn analyze_retroarch_template(
+    root: &Root,
+    preset: &Preset,
+    template: &RetroarchTemplate,
+    values: &mut BTreeMap<String, SelectionValue>,
+    selectable: &mut BTreeSet<String>,
+    problems: &mut Vec<Problem>,
+) -> Result<(ResolvedSelection, ResolvedSelection), AnalysisError> {
+    retroarch::analyze_template(
+        root,
+        &path_grammar(),
+        preset,
+        template,
+        values,
+        selectable,
+        problems,
+    )
+}
+
+pub(crate) fn options_for_retroarch(
+    root: &Root,
+    template: &RetroarchTemplate,
+    effective: &EffectiveConfig,
+    explicit_paths: &BTreeSet<String>,
+    rows: &mut BTreeMap<String, RowSpec>,
+    order: &mut Vec<String>,
+) {
+    retroarch::options_for_template(root, template, effective, explicit_paths, rows, order);
 }
 
 impl RetroarchTemplate {

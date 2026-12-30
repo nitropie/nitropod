@@ -1,8 +1,8 @@
 //! Core specialization trait and registry for RetroArch launches.
 
+use super::RetroarchCore;
 use crate::json::Json;
 use crate::plugin::{EffectiveConfig, HandlerError, LaunchFile, LaunchLink};
-use crate::plugins::retroarch::RetroarchCore;
 
 use std::collections::BTreeMap;
 use std::path::Path;

@@ -1,23 +1,23 @@
 //! Protocol v2 document construction from loaded root documents.
 
 use crate::document::{
-    GenericTemplate, OptionDef, Presentation, PresentationRow, Preset, RuleConsequence,
-    SelectionValue, TemplateOption, SUPPORTED_DOCUMENT_VERSION,
+    GenericTemplate, Presentation, PresentationRow, Preset, RuleConsequence, SelectionValue,
+    TemplateOption, SUPPORTED_DOCUMENT_VERSION,
 };
 use crate::evaluation::{
     evaluate, validate_candidate, validate_preset, CandidatePreset, EvaluationError,
     ValidationReport,
 };
 use crate::json::Json;
-use crate::plugin::{EffectiveConfig, Fix, Problem, ProblemKind, RowGroupPolicy, RowSpec};
+use crate::plugin::{
+    row_choice, string_row_value, EffectiveConfig, Fix, Problem, ProblemKind, RowGroupPolicy,
+    RowSpec,
+};
+use crate::plugins::options_for_retroarch;
 use crate::repair::repair_preset;
 use crate::root::{Root, TemplateRef};
 
 use std::collections::{BTreeMap, BTreeSet};
-
-mod retroarch_rows;
-
-use retroarch_rows::options_for_retroarch;
 
 const OPTIONS_DOCUMENT_VERSION: i64 = 2;
 
@@ -144,13 +144,6 @@ fn row_problem_json(problem: &Problem, presentation: Option<&Presentation>) -> J
     object
 }
 
-fn string_row_value(effective: &EffectiveConfig, path: &str, default: &str) -> SelectionValue {
-    match effective.values.get(path) {
-        Some(SelectionValue::Value(value)) => SelectionValue::Value(value.clone()),
-        _ => SelectionValue::Value(default.to_string()),
-    }
-}
-
 fn validate_problem_json(
     problem: &Problem,
     selection: Option<&BTreeMap<String, SelectionValue>>,
@@ -160,28 +153,6 @@ fn validate_problem_json(
         object.insert("value", selection_value_json(value));
     }
     object
-}
-
-fn row_choice(value: Json, label: String) -> (Json, String) {
-    (value, label)
-}
-
-fn enum_choices(definition: &OptionDef) -> Vec<(Json, String)> {
-    definition
-        .value_type
-        .values()
-        .iter()
-        .map(|value| {
-            let label = definition
-                .metadata
-                .value_labels
-                .as_ref()
-                .and_then(|labels| labels.get(value))
-                .cloned()
-                .unwrap_or_else(|| value.clone());
-            row_choice(Json::String(value.clone()), label)
-        })
-        .collect()
 }
 
 fn template_option_choices(option: &TemplateOption) -> Vec<(Json, String)> {

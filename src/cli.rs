@@ -6,9 +6,8 @@ use crate::evaluation::{
 use crate::game;
 use crate::json::Json;
 use crate::launch::{LaunchError, LaunchRuntime};
-use crate::plugin::{HandlerError, Problem};
-use crate::plugins::handler_for;
-use crate::probe::{self, InputKind, ProbeError};
+use crate::plugin::{CliGroup, HandlerError, Problem};
+use crate::plugins::{self, handler_for};
 use crate::protocol;
 use crate::root::Root;
 use crate::schema;
@@ -77,18 +76,6 @@ fn take_value(args: &[String], index: &mut usize, flag: &str) -> Result<String, 
     args.get(*index)
         .cloned()
         .ok_or_else(|| usage(format!("{} requires a value", flag)))
-}
-
-fn take_merge_value(args: &[String], index: &mut usize, flag: &str) -> Result<String, CliError> {
-    *index += 1;
-    let value = args
-        .get(*index)
-        .cloned()
-        .ok_or_else(|| usage(format!("{} requires a value", flag)))?;
-    if value.starts_with('-') {
-        return Err(usage(format!("{} requires a value", flag)));
-    }
-    Ok(value)
 }
 
 fn parse_global(args: &[String]) -> Result<GlobalArgs, CliError> {
@@ -218,113 +205,6 @@ fn parse_run(args: &[String]) -> Result<RunArgs, CliError> {
     })
 }
 
-struct MergeCoreArgs {
-    spec: PathBuf,
-    probe: PathBuf,
-    output: Option<PathBuf>,
-}
-
-fn parse_merge_core(args: &[String]) -> Result<MergeCoreArgs, CliError> {
-    let mut spec = None;
-    let mut probe = None;
-    let mut output = None;
-    let mut index = 0usize;
-    while index < args.len() {
-        match args[index].as_str() {
-            "--spec" => {
-                let value = take_merge_value(args, &mut index, "--spec")?;
-                if spec.replace(PathBuf::from(value)).is_some() {
-                    return Err(usage("--spec may be given only once"));
-                }
-            }
-            "--probe" => {
-                let value = take_merge_value(args, &mut index, "--probe")?;
-                if probe.replace(PathBuf::from(value)).is_some() {
-                    return Err(usage("--probe may be given only once"));
-                }
-            }
-            "--output" => {
-                let value = take_merge_value(args, &mut index, "--output")?;
-                if output.replace(PathBuf::from(value)).is_some() {
-                    return Err(usage("--output may be given only once"));
-                }
-            }
-            "--root" => return Err(usage("merge-core does not accept --root")),
-            argument => return Err(usage(format!("unexpected argument \"{}\"", argument))),
-        }
-        index += 1;
-    }
-    let spec = spec.ok_or_else(|| usage("merge-core requires --spec <file>"))?;
-    let probe = probe.ok_or_else(|| usage("merge-core requires --probe <file>"))?;
-    Ok(MergeCoreArgs {
-        spec,
-        probe,
-        output,
-    })
-}
-
-fn load_merge_json(path: &Path, kind: &str) -> Result<Json, CliError> {
-    let text = fs::read_to_string(path).map_err(|error| {
-        CliError::new(
-            "io_error",
-            format!("cannot read {} \"{}\": {}", kind, path.display(), error),
-        )
-        .with_path(path)
-    })?;
-    crate::json::parse(&text).map_err(|message| {
-        CliError::new(
-            "invalid_document",
-            format!("invalid {} \"{}\": {}", kind, path.display(), message),
-        )
-        .with_path(path)
-    })
-}
-
-fn probe_error(error: ProbeError, spec: &Path, probe: &Path) -> CliError {
-    let path = match error.input() {
-        InputKind::Probe => probe,
-        InputKind::Spec => spec,
-    };
-    CliError::new(error.code(), error.to_string()).with_path(path)
-}
-
-fn execute_merge_core<W: Write, E: Write>(
-    args: &[String],
-    stdout: &mut W,
-    stderr: &mut E,
-) -> Result<(), CliError> {
-    let args = parse_merge_core(args)?;
-    let spec = load_merge_json(&args.spec, "merge spec")?;
-    let probe_input = load_merge_json(&args.probe, "probe output")?;
-    let document = probe::merge_core(&spec, &probe_input)
-        .map_err(|error| probe_error(error, &args.spec, &args.probe))?;
-    if let Some(output) = &args.output {
-        let text = format!("{}\n", document.to_pretty_string());
-        fs::write(output, text).map_err(|error| {
-            CliError::new(
-                "io_error",
-                format!("cannot write output \"{}\": {}", output.display(), error),
-            )
-            .with_path(output)
-        })?;
-    } else {
-        write_json(stdout, &document)?;
-    }
-    let probe_options_empty = probe_input
-        .get("options")
-        .and_then(Json::as_array)
-        .is_some_and(<[Json]>::is_empty);
-    if probe_options_empty {
-        writeln!(stderr, "note: probe reported 0 core options").map_err(|error| {
-            CliError::new("io_error", format!("cannot write stderr: {}", error))
-        })?;
-        stderr.flush().map_err(|error| {
-            CliError::new("io_error", format!("cannot write stderr: {}", error))
-        })?;
-    }
-    Ok(())
-}
-
 fn load_root(path: &Path) -> Result<Root, CliError> {
     Root::load(path).map_err(|error| {
         let mut mapped = CliError::new(error.code(), error.to_string());
@@ -417,17 +297,48 @@ fn write_json<W: Write>(writer: &mut W, value: &Json) -> Result<(), CliError> {
         .map_err(|error| CliError::new("io_error", format!("cannot write stdout: {}", error)))
 }
 
+fn execute_group<W: Write, E: Write>(
+    group: &CliGroup,
+    args: &[String],
+    stdout: &mut W,
+    stderr: &mut E,
+) -> Result<(), CliError> {
+    let Some(name) = args.first() else {
+        return Err(usage(format!("{} requires a subcommand", group.name)));
+    };
+    let Some((_, command)) = group.commands.iter().find(|(known, _)| known == name) else {
+        return Err(usage(format!(
+            "unknown {} subcommand \"{}\"",
+            group.name, name
+        )));
+    };
+    command(&args[1..], stdout, stderr).map_err(|error| CliError {
+        code: error.code,
+        message: error.message,
+        path: error.path,
+    })
+}
+
 fn execute<W: Write, E: Write>(
     args: &[String],
     stdout: &mut W,
     stderr: &mut E,
 ) -> Result<(), CliError> {
-    if args.first().map(String::as_str) == Some("merge-core") {
-        return execute_merge_core(&args[1..], stdout, stderr);
+    if let Some(group) = args.first().and_then(|name| {
+        plugins::cli_groups()
+            .into_iter()
+            .find(|group| group.name == name.as_str())
+    }) {
+        return execute_group(group, &args[1..], stdout, stderr);
     }
     let global = parse_global(args)?;
+    if plugins::cli_groups()
+        .iter()
+        .any(|group| group.name == global.command)
+    {
+        return Err(usage(format!("{} does not accept --root", global.command)));
+    }
     match global.command.as_str() {
-        "merge-core" => Err(usage("merge-core does not accept --root")),
         "options" => {
             let (system, config) = parse_system_and_optional_config(&global.rest, "options")?;
             let root = load_root(&global.root)?;

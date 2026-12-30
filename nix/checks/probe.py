@@ -457,6 +457,7 @@ class Check:
             result = subprocess.run(
                 [
                     str(self.nitropod),
+                    "retroarch",
                     "merge-core",
                     "--spec",
                     str(self.spec_path),

@@ -1,6 +1,6 @@
 //! prboom RetroArch core specialization (`system/prboom.cfg` staging).
 
-use crate::engines::{
+use super::{
     RetroarchCoreSpecialization, RetroarchSpecializationContext, RetroarchSpecializationOutput,
 };
 use crate::game::{check_existing_confinement, confined_path};

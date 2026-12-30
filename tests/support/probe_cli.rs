@@ -84,6 +84,7 @@ pub fn write_inputs(
 
 pub fn merge_args(spec_path: &Path, probe_path: &Path, output: Option<&Path>) -> Vec<String> {
     let mut args = vec![
+        "retroarch".to_string(),
         "merge-core".to_string(),
         "--spec".to_string(),
         spec_path.display().to_string(),

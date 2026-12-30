@@ -1,7 +1,6 @@
 //! Probe output mapping tests for merge-core.
 
-#[path = "support/probe.rs"]
-mod probe_support;
+use crate::probe_support;
 
 use nitropod::merge_core;
 use nitropod::schema;

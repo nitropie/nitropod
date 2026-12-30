@@ -1,7 +1,6 @@
 //! Malformed add override and final merged option validation tests.
 
-#[path = "support/probe.rs"]
-mod probe_support;
+use crate::probe_support;
 
 use probe_support::{assert_merge_error, manual_add_json, option_json, probe, spec};
 

@@ -1,11 +1,6 @@
 //! Probe output schema validation tests.
 
-#[allow(dead_code)]
-mod support;
-
-#[path = "support/json.rs"]
-#[allow(dead_code)]
-mod support_json;
+use crate::support_json;
 
 use nitropod::json::{parse, Json};
 use nitropod::schema;

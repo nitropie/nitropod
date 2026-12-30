@@ -1,13 +1,16 @@
 //! Evaluation of sparse presets against the loaded catalog and templates.
 
 use crate::document::{
-    CatalogRef, Condition, DocumentError, GenericTemplate, OptionDef, Preset, RefKind, Rule,
-    RuleConsequence, SelectionPath, SelectionValue, PRESET_SCHEMA_ID, SUPPORTED_DOCUMENT_VERSION,
+    CatalogRef, Condition, DocumentError, GenericTemplate, Preset, RefKind, Rule, RuleConsequence,
+    SelectionValue, PRESET_SCHEMA_ID, SUPPORTED_DOCUMENT_VERSION,
 };
 use crate::json::{self, Json};
-use crate::plugin::{EffectiveConfig, Fix, Problem, ProblemKind, ResolvedSelection};
+use crate::plugin::analysis::{
+    process_catalog_choice, process_option_value, unknown_selection_problems, AnalysisError,
+    CatalogChoiceOutcome,
+};
+use crate::plugin::{EffectiveConfig, Problem, ProblemKind, ResolvedSelection};
 use crate::plugins;
-use crate::plugins::retroarch::RetroarchTemplate;
 use crate::root::{Root, TemplateRef};
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -188,224 +191,16 @@ struct Analysis {
     problems: Vec<Problem>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum CatalogChoiceKind {
-    Distribution,
-    Core,
-    Executable,
-}
-
-fn resolve_catalog_selection(
+fn resolve_executable_selection(
     root: &Root,
-    kind: CatalogChoiceKind,
     reference: &str,
 ) -> Result<ResolvedSelection, DocumentError> {
-    match kind {
-        CatalogChoiceKind::Distribution => {
-            let document = root.resolve_distribution(reference)?;
-            Ok(ResolvedSelection {
-                reference: reference.to_string(),
-                name: document.name.clone(),
-                release: document.release.clone(),
-            })
-        }
-        CatalogChoiceKind::Core => {
-            let document = root.resolve_core(reference)?;
-            Ok(ResolvedSelection {
-                reference: reference.to_string(),
-                name: document.name.clone(),
-                release: document.release.clone(),
-            })
-        }
-        CatalogChoiceKind::Executable => {
-            let document = root.resolve_executable(reference)?;
-            Ok(ResolvedSelection {
-                reference: reference.to_string(),
-                name: document.name.clone(),
-                release: document.release.clone(),
-            })
-        }
-    }
-}
-
-struct CatalogChoiceOutcome {
-    selection: ResolvedSelection,
-    value: SelectionValue,
-    problem: Option<Problem>,
-    unresolved: bool,
-}
-
-fn process_catalog_choice(
-    root: &Root,
-    kind: CatalogChoiceKind,
-    path: &str,
-    allowed_names: &BTreeSet<String>,
-    default_ref: &CatalogRef,
-    preset: &Preset,
-) -> Result<CatalogChoiceOutcome, EvaluationError> {
-    let default_reference = default_ref.to_string();
-    let resolve_default = || {
-        resolve_catalog_selection(root, kind, &default_reference).map_err(EvaluationError::Document)
-    };
-    let Some(explicit) = preset.selection.get(path) else {
-        let resolved = resolve_default()?;
-        return Ok(CatalogChoiceOutcome {
-            selection: resolved,
-            value: SelectionValue::Value(default_reference),
-            problem: None,
-            unresolved: false,
-        });
-    };
-    match explicit {
-        SelectionValue::Null => {
-            let resolved = resolve_default()?;
-            let problem = Problem {
-                path: path.to_string(),
-                kind: ProblemKind::TypeChanged,
-                rule: None,
-                fix: Some(Fix::Reset {
-                    default: SelectionValue::Value(default_reference.clone()),
-                }),
-                paths: Vec::new(),
-            };
-            Ok(CatalogChoiceOutcome {
-                selection: resolved,
-                value: SelectionValue::Value(default_reference),
-                problem: Some(problem),
-                unresolved: false,
-            })
-        }
-        SelectionValue::Value(text) => {
-            let Ok(parsed) = CatalogRef::parse(text) else {
-                let resolved = resolve_default()?;
-                let problem = Problem {
-                    path: path.to_string(),
-                    kind: ProblemKind::MissingRef,
-                    rule: None,
-                    fix: None,
-                    paths: Vec::new(),
-                };
-                return Ok(CatalogChoiceOutcome {
-                    selection: resolved,
-                    value: SelectionValue::Value(default_reference),
-                    problem: Some(problem),
-                    unresolved: true,
-                });
-            };
-            match resolve_catalog_selection(root, kind, text) {
-                Ok(resolved) => {
-                    if allowed_names.contains(&parsed.name) {
-                        Ok(CatalogChoiceOutcome {
-                            selection: resolved,
-                            value: SelectionValue::Value(text.clone()),
-                            problem: None,
-                            unresolved: false,
-                        })
-                    } else {
-                        let fallback = resolve_default()?;
-                        let problem = Problem {
-                            path: path.to_string(),
-                            kind: ProblemKind::ValueNotAllowed,
-                            rule: None,
-                            fix: Some(Fix::Reset {
-                                default: SelectionValue::Value(default_reference.clone()),
-                            }),
-                            paths: Vec::new(),
-                        };
-                        Ok(CatalogChoiceOutcome {
-                            selection: fallback,
-                            value: SelectionValue::Value(default_reference),
-                            problem: Some(problem),
-                            unresolved: false,
-                        })
-                    }
-                }
-                Err(_) => {
-                    let latest = format!("{}@latest", parsed.name);
-                    if allowed_names.contains(&parsed.name) {
-                        if let Ok(resolved_target) = resolve_catalog_selection(root, kind, &latest)
-                        {
-                            let problem = Problem {
-                                path: path.to_string(),
-                                kind: ProblemKind::MissingRef,
-                                rule: None,
-                                fix: Some(Fix::Repoint {
-                                    reference: latest.clone(),
-                                }),
-                                paths: Vec::new(),
-                            };
-                            return Ok(CatalogChoiceOutcome {
-                                selection: resolved_target,
-                                value: SelectionValue::Value(latest),
-                                problem: Some(problem),
-                                unresolved: false,
-                            });
-                        }
-                    }
-                    let fallback = resolve_default()?;
-                    let problem = Problem {
-                        path: path.to_string(),
-                        kind: ProblemKind::MissingRef,
-                        rule: None,
-                        fix: None,
-                        paths: Vec::new(),
-                    };
-                    Ok(CatalogChoiceOutcome {
-                        selection: fallback,
-                        value: SelectionValue::Value(default_reference),
-                        problem: Some(problem),
-                        unresolved: true,
-                    })
-                }
-            }
-        }
-    }
-}
-
-fn process_option_value(
-    path: &str,
-    allowed_values: &[String],
-    default: &str,
-    explicit: Option<&SelectionValue>,
-) -> (SelectionValue, Option<Problem>) {
-    match explicit {
-        None => (SelectionValue::Value(default.to_string()), None),
-        Some(SelectionValue::Null) => {
-            let problem = Problem {
-                path: path.to_string(),
-                kind: ProblemKind::TypeChanged,
-                rule: None,
-                fix: Some(Fix::Reset {
-                    default: SelectionValue::Value(default.to_string()),
-                }),
-                paths: Vec::new(),
-            };
-            (SelectionValue::Null, Some(problem))
-        }
-        Some(SelectionValue::Value(text)) => {
-            if allowed_values.iter().any(|value| value == text) {
-                (SelectionValue::Value(text.clone()), None)
-            } else {
-                let problem = Problem {
-                    path: path.to_string(),
-                    kind: ProblemKind::ValueNotAllowed,
-                    rule: None,
-                    fix: Some(Fix::Reset {
-                        default: SelectionValue::Value(default.to_string()),
-                    }),
-                    paths: Vec::new(),
-                };
-                (SelectionValue::Value(text.clone()), Some(problem))
-            }
-        }
-    }
-}
-
-fn option_definitions(options: &[OptionDef]) -> BTreeMap<&str, &OptionDef> {
-    options
-        .iter()
-        .map(|option| (option.key.as_str(), option))
-        .collect()
+    let document = root.resolve_executable(reference)?;
+    Ok(ResolvedSelection {
+        reference: reference.to_string(),
+        name: document.name.clone(),
+        release: document.release.clone(),
+    })
 }
 
 fn condition_matches(values: &BTreeMap<String, SelectionValue>, condition: &Condition) -> bool {
@@ -476,66 +271,19 @@ fn evaluate_rules(
     violations
 }
 
-fn selected_distribution<'a>(
-    root: &'a Root,
-    selection: &ResolvedSelection,
-) -> Result<&'a crate::plugins::retroarch::RetroarchDistribution, EvaluationError> {
-    root.plugins
-        .retroarch
-        .distributions
-        .get(&(selection.name.clone(), selection.release.clone()))
-        .ok_or_else(|| EvaluationError::ResolvedCatalogMissing {
-            kind: RefKind::Distribution,
-            name: selection.name.clone(),
-            release: selection.release.clone(),
-        })
-}
-
-fn selected_core<'a>(
-    root: &'a Root,
-    selection: &ResolvedSelection,
-) -> Result<&'a crate::plugins::retroarch::RetroarchCore, EvaluationError> {
-    root.plugins
-        .retroarch
-        .cores
-        .get(&(selection.name.clone(), selection.release.clone()))
-        .ok_or_else(|| EvaluationError::ResolvedCatalogMissing {
-            kind: RefKind::Core,
-            name: selection.name.clone(),
-            release: selection.release.clone(),
-        })
-}
-
-fn unknown_selection_problems(
-    preset: &Preset,
-    selectable: &BTreeSet<String>,
-    dependent_config_paths: &BTreeSet<String>,
-    preserve_core_options: bool,
-) -> Vec<Problem> {
-    let grammar = plugins::path_grammar();
-    preset
-        .selection
-        .keys()
-        .filter(|path| {
-            if selectable.contains(*path) || dependent_config_paths.contains(*path) {
-                return false;
-            }
-            if preserve_core_options
-                && SelectionPath::parse(path, &grammar)
-                    .is_ok_and(|parsed| parsed.head() == "coreOptions")
-            {
-                return false;
-            }
-            true
-        })
-        .map(|path| Problem {
-            path: path.clone(),
-            kind: ProblemKind::RemovedOption,
-            rule: None,
-            fix: Some(Fix::Drop),
-            paths: Vec::new(),
-        })
-        .collect()
+fn analysis_error(error: AnalysisError) -> EvaluationError {
+    match error {
+        AnalysisError::Document(error) => EvaluationError::Document(error),
+        AnalysisError::ResolvedCatalogMissing {
+            kind,
+            name,
+            release,
+        } => EvaluationError::ResolvedCatalogMissing {
+            kind,
+            name,
+            release,
+        },
+    }
 }
 
 fn analyze(root: &Root, system: &str, preset: &Preset) -> Result<Analysis, EvaluationError> {
@@ -564,14 +312,15 @@ fn analyze(root: &Root, system: &str, preset: &Preset) -> Result<Analysis, Evalu
 
     let (distribution, core, executable, violations) = match template {
         TemplateRef::Retroarch(template) => {
-            let (distribution, core) = analyze_retroarch_template(
+            let (distribution, core) = plugins::analyze_retroarch_template(
                 root,
                 preset,
                 template,
                 &mut values,
                 &mut selectable,
                 &mut problems,
-            )?;
+            )
+            .map_err(analysis_error)?;
             let violations = evaluate_rules(root, &template.rules, &values);
             (Some(distribution), Some(core), None, violations)
         }
@@ -634,197 +383,6 @@ fn analyze(root: &Root, system: &str, preset: &Preset) -> Result<Analysis, Evalu
     })
 }
 
-fn analyze_retroarch_template(
-    root: &Root,
-    preset: &Preset,
-    template: &RetroarchTemplate,
-    values: &mut BTreeMap<String, SelectionValue>,
-    selectable: &mut BTreeSet<String>,
-    problems: &mut Vec<Problem>,
-) -> Result<(ResolvedSelection, ResolvedSelection), EvaluationError> {
-    let distribution_names: BTreeSet<String> = template
-        .distribution
-        .choices
-        .iter()
-        .map(|choice| choice.name.clone())
-        .collect();
-    let CatalogChoiceOutcome {
-        selection: distribution_selection,
-        value: distribution_value,
-        problem,
-        unresolved: distribution_unresolved,
-    } = process_catalog_choice(
-        root,
-        CatalogChoiceKind::Distribution,
-        "distribution",
-        &distribution_names,
-        &template.distribution.default,
-        preset,
-    )?;
-    if let Some(problem) = problem {
-        problems.push(problem);
-    }
-    selectable.insert("distribution".to_string());
-    values.insert("distribution".to_string(), distribution_value);
-    let distribution_document = selected_distribution(root, &distribution_selection)?;
-    let config_definitions = option_definitions(&distribution_document.config);
-    let dependent_config_paths: BTreeSet<String> = if distribution_unresolved {
-        template
-            .config
-            .exposed
-            .iter()
-            .map(|key| format!("config.{}", key))
-            .collect()
-    } else {
-        BTreeSet::new()
-    };
-    for key in &template.config.exposed {
-        let path = format!("config.{}", key);
-        if let Some(definition) = config_definitions.get(key.as_str()) {
-            selectable.insert(path.clone());
-            let (value, problem) = process_option_value(
-                &path,
-                definition.value_type.values(),
-                &definition.default,
-                preset.selection.get(&path),
-            );
-            if let Some(problem) = problem.filter(|_| !distribution_unresolved) {
-                problems.push(problem);
-            }
-            values.insert(path, value);
-        } else if distribution_unresolved {
-            if let Some(explicit) = preset.selection.get(&path) {
-                values.insert(path, explicit.clone());
-            }
-        }
-    }
-    for (key, fixed) in &template.config.fixed {
-        values.insert(
-            format!("config.{}", key),
-            SelectionValue::Value(fixed.clone()),
-        );
-    }
-
-    let core_names: BTreeSet<String> = template
-        .cores
-        .choices
-        .iter()
-        .map(|choice| choice.name.clone())
-        .collect();
-    let CatalogChoiceOutcome {
-        selection: core_selection,
-        value: core_value,
-        problem,
-        unresolved: core_unresolved,
-    } = process_catalog_choice(
-        root,
-        CatalogChoiceKind::Core,
-        "core",
-        &core_names,
-        &template.cores.default,
-        preset,
-    )?;
-    if let Some(problem) = problem {
-        problems.push(problem);
-    }
-    selectable.insert("core".to_string());
-    values.insert("core".to_string(), core_value);
-    let core_document = selected_core(root, &core_selection)?;
-    let core_definitions = option_definitions(&core_document.options);
-    if let Some(exposure) = template.cores.per_core.get(&core_selection.name) {
-        for key in &exposure.exposed {
-            let path = format!("coreOptions.{}.{}", core_selection.name, key);
-            if let Some(definition) = core_definitions.get(key.as_str()) {
-                selectable.insert(path.clone());
-                let (value, problem) = process_option_value(
-                    &path,
-                    definition.value_type.values(),
-                    &definition.default,
-                    preset.selection.get(&path),
-                );
-                if let Some(problem) = problem.filter(|_| !core_unresolved) {
-                    problems.push(problem);
-                }
-                values.insert(path, value);
-            }
-        }
-        for (key, fixed) in &exposure.fixed {
-            values.insert(
-                format!("coreOptions.{}.{}", core_selection.name, key),
-                SelectionValue::Value(fixed.clone()),
-            );
-        }
-    }
-
-    for slot in &template.system_files {
-        let path = format!("systemFiles.{}", slot.slot);
-        selectable.insert(path.clone());
-        let default_value = match &slot.default {
-            Some(id) => SelectionValue::Value(id.clone()),
-            None => SelectionValue::Null,
-        };
-        match preset.selection.get(&path) {
-            None => {
-                values.insert(path, default_value);
-            }
-            Some(SelectionValue::Null) => {
-                if slot.required {
-                    problems.push(Problem {
-                        path: path.clone(),
-                        kind: ProblemKind::ValueNotAllowed,
-                        rule: None,
-                        fix: Some(Fix::Reset {
-                            default: default_value,
-                        }),
-                        paths: Vec::new(),
-                    });
-                }
-                values.insert(path, SelectionValue::Null);
-            }
-            Some(SelectionValue::Value(id)) => {
-                if !root.system_files.contains_key(id) {
-                    let fix = match &slot.default {
-                        Some(default_id) if root.system_files.contains_key(default_id) => {
-                            Some(Fix::Repoint {
-                                reference: default_id.clone(),
-                            })
-                        }
-                        _ => None,
-                    };
-                    problems.push(Problem {
-                        path: path.clone(),
-                        kind: ProblemKind::MissingRef,
-                        rule: None,
-                        fix,
-                        paths: Vec::new(),
-                    });
-                    values.insert(path, SelectionValue::Value(id.clone()));
-                } else if !slot.choices.iter().any(|choice| choice == id) {
-                    problems.push(Problem {
-                        path: path.clone(),
-                        kind: ProblemKind::ValueNotAllowed,
-                        rule: None,
-                        fix: Some(Fix::Reset {
-                            default: default_value,
-                        }),
-                        paths: Vec::new(),
-                    });
-                    values.insert(path, SelectionValue::Value(id.clone()));
-                } else {
-                    values.insert(path, SelectionValue::Value(id.clone()));
-                }
-            }
-        }
-    }
-    problems.extend(unknown_selection_problems(
-        preset,
-        selectable,
-        &dependent_config_paths,
-        core_unresolved,
-    ));
-    Ok((distribution_selection, core_selection))
-}
-
 fn analyze_generic_template(
     root: &Root,
     preset: &Preset,
@@ -845,8 +403,7 @@ fn analyze_generic_template(
         problem,
         unresolved: _,
     } = process_catalog_choice(
-        root,
-        CatalogChoiceKind::Executable,
+        &|reference| resolve_executable_selection(root, reference),
         "executable",
         &executable_names,
         &template.executable.default,
@@ -916,10 +473,11 @@ fn analyze_template_options(
         values.insert(path, value);
     }
     problems.extend(unknown_selection_problems(
+        &plugins::path_grammar(),
         preset,
         selectable,
         &BTreeSet::new(),
-        false,
+        None,
     ));
 }
 

@@ -1,16 +1,10 @@
 //! Real-binary merge-core CLI error contract tests.
 
-mod support;
+use crate::support;
 
-#[allow(dead_code)]
-#[path = "support/json.rs"]
-mod support_json;
+use crate::probe_support;
 
-#[path = "support/probe.rs"]
-mod probe_support;
-
-#[path = "support/probe_cli.rs"]
-mod probe_cli_support;
+use crate::probe_cli_support;
 
 use nitropod::json::Json;
 
@@ -111,6 +105,7 @@ fn merge_core_cli_rejects_reserved_flag_tokens_as_missing_values() {
     let cases = [
         (
             vec![
+                "retroarch".to_string(),
                 "merge-core".to_string(),
                 "--spec".to_string(),
                 spec.clone(),
@@ -123,6 +118,7 @@ fn merge_core_cli_rejects_reserved_flag_tokens_as_missing_values() {
         ),
         (
             vec![
+                "retroarch".to_string(),
                 "merge-core".to_string(),
                 "--spec".to_string(),
                 "--root".to_string(),
@@ -133,6 +129,7 @@ fn merge_core_cli_rejects_reserved_flag_tokens_as_missing_values() {
         ),
         (
             vec![
+                "retroarch".to_string(),
                 "merge-core".to_string(),
                 "--spec".to_string(),
                 spec.clone(),

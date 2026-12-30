@@ -1,7 +1,25 @@
 //! Strict template-to-core rule option validation tests.
 
+mod engines;
+mod probe_cli;
+mod probe_cli_errors;
+mod probe_mapping;
+mod probe_override_errors;
+mod probe_patch;
+mod probe_schema;
+mod probe_validation;
+mod retroarch;
+mod template_core_options;
+mod value_labels;
+
 #[path = "../../support/mod.rs"]
 mod support;
+
+#[path = "../../support/probe.rs"]
+mod probe_support;
+
+#[path = "../../support/probe_cli.rs"]
+mod probe_cli_support;
 
 #[path = "../../support/json.rs"]
 mod support_json;

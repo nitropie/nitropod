@@ -14,7 +14,7 @@ name = "nitropod"
 path = "src/main.rs"
 
 [[test]]
-name = "retroarch_catalog"
+name = "retroarch"
 path = "tests/plugins/retroarch/main.rs"
 
 [[test]]

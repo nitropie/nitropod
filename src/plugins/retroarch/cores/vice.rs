@@ -1,7 +1,7 @@
 //! vice RetroArch core specialization (machine flavor selection).
 
-use crate::engines::flavor::select_flavor;
-use crate::engines::{
+use super::flavor::select_flavor;
+use super::{
     RetroarchCoreSpecialization, RetroarchSpecializationContext, RetroarchSpecializationOutput,
 };
 use crate::json::Json;

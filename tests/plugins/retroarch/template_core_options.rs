@@ -1,12 +1,10 @@
 //! Strict template-to-core per-core option validation tests.
 
-mod support;
+use crate::support;
 
-#[path = "support/json.rs"]
-mod support_json;
+use crate::support_json;
 
-#[path = "support/template.rs"]
-mod template_support;
+use crate::template_support;
 
 use nitropod::json::Json;
 use nitropod::{DocumentError, RetroarchTemplate, Root, RETROARCH_TEMPLATE_SCHEMA_ID};

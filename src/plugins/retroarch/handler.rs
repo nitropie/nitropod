@@ -1,27 +1,22 @@
 //! RetroArch handler composition.
 
-use crate::document::{Action, OptionDef, SelectionValue, SetKeyTarget};
-use crate::engines::{
+use super::cores::{
     self, RetroarchSpecializationContext, RetroarchSpecializationOutput,
     RetroarchSpecializationRegistry,
 };
+use super::{RetroarchCore, RetroarchDistribution, RetroarchTemplate};
+use crate::document::{Action, OptionDef, SelectionValue, SetKeyTarget};
 use crate::game::{confined_path, load_game_manifest, GameManifest};
 use crate::json::Json;
 use crate::plugin::{
     CatalogView, EffectiveConfig, Handler, HandlerError, LaunchFile, LaunchLink, LaunchPlan,
 };
-use crate::plugins::retroarch::{RetroarchCore, RetroarchDistribution, RetroarchTemplate};
-use crate::root::TemplateRef;
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-mod config_layout;
-#[cfg(test)]
-mod specialization_tests;
-
-use config_layout::set_config_key;
+use super::config_layout::set_config_key;
 
 const RETROARCH_GAME_CONFIG_ALLOWLIST: [&str; 4] = [
     "sort_savefiles_enable",
@@ -30,13 +25,13 @@ const RETROARCH_GAME_CONFIG_ALLOWLIST: [&str; 4] = [
     "sort_savestates_by_content_enable",
 ];
 
-pub struct RetroarchHandler;
+pub(crate) struct RetroarchComposer;
 
-impl<'a> Handler<TemplateRef<'a>> for RetroarchHandler {
+impl<'a> Handler<&'a RetroarchTemplate> for RetroarchComposer {
     fn compose(
         &self,
         catalog: &dyn CatalogView,
-        template: TemplateRef<'a>,
+        template: &'a RetroarchTemplate,
         effective: &EffectiveConfig,
         content: &Path,
         launch_dir: &Path,
@@ -49,17 +44,12 @@ impl<'a> Handler<TemplateRef<'a>> for RetroarchHandler {
     fn compose_for_game(
         &self,
         catalog: &dyn CatalogView,
-        template: TemplateRef<'a>,
+        template: &'a RetroarchTemplate,
         effective: &EffectiveConfig,
         game: &GameManifest,
         launch_dir: &Path,
     ) -> Result<LaunchPlan, HandlerError> {
-        let TemplateRef::Retroarch(template) = template else {
-            return Err(HandlerError::config(
-                "retroarch handler requires a retroarch template",
-            ));
-        };
-        let registry = engines::default_registry();
+        let registry = cores::default_registry();
         compose_retroarch_with_registry(catalog, template, effective, game, launch_dir, &registry)
     }
 }

@@ -1,16 +1,17 @@
 //! Option rows of a RetroArch template for the options document.
 
-use super::{enum_choices, row_choice, string_row_value};
+use super::{RetroarchCore, RetroarchDistribution, RetroarchTemplate};
 use crate::document::{OptionDef, SelectionValue};
 use crate::json::Json;
-use crate::plugin::{EffectiveConfig, RowGroupPolicy, RowSpec};
-use crate::plugins::retroarch::{RetroarchCore, RetroarchDistribution, RetroarchTemplate};
-use crate::root::Root;
+use crate::plugin::{
+    enum_choices, row_choice, string_row_value, CatalogView, EffectiveConfig, RowGroupPolicy,
+    RowSpec,
+};
 
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(super) fn options_for_retroarch(
-    root: &Root,
+pub(crate) fn options_for_template(
+    catalog: &dyn CatalogView,
     template: &RetroarchTemplate,
     effective: &EffectiveConfig,
     explicit_paths: &BTreeSet<String>,
@@ -18,13 +19,10 @@ pub(super) fn options_for_retroarch(
     order: &mut Vec<String>,
 ) {
     let distribution_document = effective.distribution.as_ref().and_then(|selection| {
-        root.plugins
-            .retroarch
-            .distributions
-            .get(&(selection.name.clone(), selection.release.clone()))
+        catalog.entry::<RetroarchDistribution>(&selection.name, &selection.release)
     });
     retroarch_distribution_row(
-        root,
+        catalog,
         template,
         effective,
         explicit_paths,
@@ -41,14 +39,12 @@ pub(super) fn options_for_retroarch(
         order,
     );
 
-    let core_document = effective.core.as_ref().and_then(|selection| {
-        root.plugins
-            .retroarch
-            .cores
-            .get(&(selection.name.clone(), selection.release.clone()))
-    });
+    let core_document = effective
+        .core
+        .as_ref()
+        .and_then(|selection| catalog.entry::<RetroarchCore>(&selection.name, &selection.release));
     retroarch_core_row(
-        root,
+        catalog,
         template,
         effective,
         explicit_paths,
@@ -64,11 +60,11 @@ pub(super) fn options_for_retroarch(
         rows,
         order,
     );
-    retroarch_system_file_rows(root, template, effective, explicit_paths, rows, order);
+    retroarch_system_file_rows(catalog, template, effective, explicit_paths, rows, order);
 }
 
 fn retroarch_distribution_row(
-    root: &Root,
+    catalog: &dyn CatalogView,
     template: &RetroarchTemplate,
     effective: &EffectiveConfig,
     explicit_paths: &BTreeSet<String>,
@@ -83,8 +79,8 @@ fn retroarch_distribution_row(
         .iter()
         .map(|choice| {
             let reference = choice.to_string();
-            let label = root
-                .resolve_distribution(&reference)
+            let label = catalog
+                .resolve::<RetroarchDistribution>(&reference)
                 .map(|document| document.metadata.distribution_name.clone())
                 .unwrap_or_else(|_| reference.clone());
             row_choice(Json::String(reference), label)
@@ -153,7 +149,7 @@ fn retroarch_config_rows(
 }
 
 fn retroarch_core_row(
-    root: &Root,
+    catalog: &dyn CatalogView,
     template: &RetroarchTemplate,
     effective: &EffectiveConfig,
     explicit_paths: &BTreeSet<String>,
@@ -168,8 +164,8 @@ fn retroarch_core_row(
         .iter()
         .map(|choice| {
             let reference = choice.to_string();
-            let label = root
-                .resolve_core(&reference)
+            let label = catalog
+                .resolve::<RetroarchCore>(&reference)
                 .map(|document| document.metadata.display_name.clone())
                 .unwrap_or_else(|_| reference.clone());
             row_choice(Json::String(reference), label)
@@ -242,7 +238,7 @@ fn retroarch_core_option_rows(
 }
 
 fn retroarch_system_file_rows(
-    root: &Root,
+    catalog: &dyn CatalogView,
     template: &RetroarchTemplate,
     effective: &EffectiveConfig,
     explicit_paths: &BTreeSet<String>,
@@ -262,13 +258,13 @@ fn retroarch_system_file_rows(
             .unwrap_or_else(|| default.clone());
         let metadata_label = value
             .as_str()
-            .and_then(|id| root.system_file(id))
+            .and_then(|id| catalog.system_file(id))
             .map(|file| file.metadata.name.clone());
         let mut choices: Vec<(Json, String)> = slot
             .choices
             .iter()
             .map(|id| {
-                let label = root
+                let label = catalog
                     .system_file(id)
                     .map(|file| file.metadata.name.clone())
                     .unwrap_or_else(|| id.clone());

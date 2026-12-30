@@ -1,10 +1,7 @@
 //! Integration tests for prboom and vice RetroArch core specializations.
 
-mod support;
+use crate::support;
 mod vice;
-
-#[path = "support/json.rs"]
-mod support_json;
 
 use nitropod::json::{parse, Json};
 use nitropod::schema;

@@ -1,7 +1,6 @@
 //! Probe patch and add merge tests.
 
-#[path = "support/probe.rs"]
-mod probe_support;
+use crate::probe_support;
 
 use nitropod::merge_core;
 

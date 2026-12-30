@@ -5,10 +5,7 @@
 //! unsuffixed content path unchanged and had no separate overlay observation
 //! in that proof.
 
-mod support;
-
-#[path = "support/json.rs"]
-mod support_json;
+use crate::support;
 
 use nitropod::json::{parse, Json};
 use nitropod::launch::OWNER_RECORD_FILE;

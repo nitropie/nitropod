@@ -22,7 +22,7 @@ nitropod --root <root> options --system <system> [--config <preset.json>]
 nitropod --root <root> validate --system <system> --config <preset.json>
 nitropod --root <root> repair --system <system> --config <preset.json>
 nitropod --root <root> run --system <system> --config <preset.json> -- <rom>
-nitropod merge-core --spec <spec.json> --probe <probe.json> [--output <core.json>]
+nitropod retroarch merge-core --spec <spec.json> --probe <probe.json> [--output <core.json>]
 ```
 
 - `presets` lists the system's templates, presets and default.

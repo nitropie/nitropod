@@ -1,14 +1,15 @@
 //! Pure mapping and merge logic for libretro core probe output.
 
+use super::{
+    parse_core_option_apply, CoreFlavor, CoreMetadata, RetroarchCore, PROBE_OUTPUT_SCHEMA,
+    RETROARCH_CORE_SCHEMA, RETROARCH_CORE_SCHEMA_ID,
+};
+use crate::core_schema;
 use crate::document::{
     option_key_has_dots, option_key_is_path_safe, OptionDef, OptionMetadata, OptionOrigin,
     ValueType, SUPPORTED_DOCUMENT_VERSION,
 };
 use crate::json::{self, Json};
-use crate::plugins::retroarch::{
-    parse_core_option_apply, CoreFlavor, CoreMetadata, RetroarchCore, RETROARCH_CORE_SCHEMA_ID,
-};
-use crate::schema;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -277,7 +278,7 @@ fn map_probe_option(
 }
 
 fn map_probe(probe: &Json) -> Result<Vec<OptionDef>, ProbeError> {
-    schema::validate_schema(PROBE_SCHEMA_ID, probe).map_err(|error| {
+    core_schema::validate_text(PROBE_SCHEMA_ID, PROBE_OUTPUT_SCHEMA, probe).map_err(|error| {
         ProbeError::invalid(
             InputKind::Probe,
             format!("invalid probe document: {}", error),
@@ -721,12 +722,13 @@ pub fn merge_core(spec: &Json, probe: &Json) -> Result<Json, ProbeError> {
         options: merged,
     };
     let document = core.to_json();
-    schema::validate_schema(RETROARCH_CORE_SCHEMA_ID, &document).map_err(|error| {
-        ProbeError::invalid(
-            InputKind::Spec,
-            format!("invalid merged core document: {}", error),
-        )
-    })?;
+    core_schema::validate_text(RETROARCH_CORE_SCHEMA_ID, RETROARCH_CORE_SCHEMA, &document)
+        .map_err(|error| {
+            ProbeError::invalid(
+                InputKind::Spec,
+                format!("invalid merged core document: {}", error),
+            )
+        })?;
     RetroarchCore::from_json(&document).map_err(|error| {
         ProbeError::invalid(
             InputKind::Spec,

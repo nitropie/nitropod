@@ -1,7 +1,7 @@
 //! Shared RetroArch core flavor selection.
 
+use super::super::{CoreFlavor, RetroarchCore};
 use crate::plugin::HandlerError;
-use crate::plugins::retroarch::{CoreFlavor, RetroarchCore};
 
 use std::path::Path;
 

@@ -1,14 +1,8 @@
 //! Probe merge validation and malformed override tests.
 
-#[allow(dead_code)]
-mod support;
+use crate::support_json;
 
-#[allow(dead_code)]
-#[path = "support/json.rs"]
-mod support_json;
-
-#[path = "support/probe.rs"]
-mod probe_support;
+use crate::probe_support;
 
 use nitropod::json::Json;
 

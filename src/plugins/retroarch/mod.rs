@@ -1,16 +1,30 @@
 //! RetroArch plugin: distribution, core and template documents.
 
+mod analyze;
 mod catalog;
+mod cli;
+mod config_layout;
 mod core_document;
+pub(crate) mod cores;
 mod distribution;
+mod handler;
+mod probe;
+mod rows;
 mod template;
 mod validate;
 
+pub(crate) use analyze::analyze_template;
 pub use catalog::RetroarchCatalog;
 pub(crate) use catalog::RetroarchParsed;
+pub(crate) use cli::GROUP as CLI_GROUP;
 pub(crate) use core_document::parse_core_option_apply;
 pub use core_document::{CoreFlavor, CoreMetadata, RetroarchCore};
 pub use distribution::{ConfigPlacement, DistributionMetadata, RetroarchDistribution};
+#[cfg(test)]
+pub(crate) use handler::compose_retroarch_with_registry;
+pub(crate) use handler::RetroarchComposer;
+pub use probe::{merge_core, ProbeError};
+pub(crate) use rows::options_for_template;
 pub use template::{ConfigExposure, CoreChoices, RetroarchTemplate};
 pub(crate) use validate::validate_templates;
 

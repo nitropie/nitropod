@@ -3,7 +3,9 @@
 //! Plugins see the catalog only through [`CatalogView`], parse selection paths against a grammar
 //! the registry supplies and declare their own catalog and document kinds.
 
+pub(crate) mod analysis;
 mod catalog;
+mod cli;
 mod handler;
 mod model;
 mod rows;
@@ -11,6 +13,7 @@ mod rows;
 pub(crate) use crate::document::{CatalogKind, PathGrammar, PathRule};
 pub use crate::document::{DocumentKind, RefKind, SelectionPath};
 pub use catalog::{CatalogDocument, CatalogView};
+pub(crate) use cli::{CliGroup, PluginCliError};
 pub use handler::{Handler, HandlerError, LaunchFile, LaunchLink, LaunchPlan};
 pub use model::{EffectiveConfig, Fix, Problem, ProblemKind, ResolvedSelection};
-pub(crate) use rows::{RowGroupPolicy, RowSpec};
+pub(crate) use rows::{enum_choices, row_choice, string_row_value, RowGroupPolicy, RowSpec};

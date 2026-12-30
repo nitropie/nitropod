@@ -1,12 +1,15 @@
-use super::*;
-use crate::engines::{
+use super::retroarch::cores::{
     RetroarchCoreSpecialization, RetroarchSpecializationContext, RetroarchSpecializationOutput,
     RetroarchSpecializationRegistry,
 };
+use super::retroarch::{compose_retroarch_with_registry, RetroarchTemplate};
 use crate::evaluation::evaluate;
-use crate::game::GameManifest;
+use crate::game::{load_game_manifest, GameManifest};
 use crate::json::parse;
+use crate::json::Json;
+use crate::plugin::{EffectiveConfig, HandlerError, LaunchFile, LaunchLink};
 use crate::root::Root;
+use crate::root::TemplateRef;
 
 use std::cell::RefCell;
 use std::fs;
