@@ -1,7 +1,7 @@
 {
   pkgs,
   nitropod,
-  probe ? pkgs.callPackage ../probe.nix { },
+  probe ? pkgs.callPackage ../tools/plugins/retroarch/probe.nix { },
 }:
 let
   inherit (pkgs) lib;

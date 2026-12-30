@@ -79,20 +79,35 @@ const GENERIC_CATALOG_KINDS: [CatalogKind; 1] = [CatalogKind {
 
 impl DocumentKind {
     #[allow(non_upper_case_globals)]
-    pub const RetroarchDistribution: DocumentKind =
-        DocumentKind::new(RETROARCH_DISTRIBUTION_SCHEMA_ID, "retroarch-distribution");
+    pub const RetroarchDistribution: DocumentKind = DocumentKind::new(
+        RETROARCH_DISTRIBUTION_SCHEMA_ID,
+        "retroarch-distribution",
+        schema::RETROARCH_DISTRIBUTION_SCHEMA,
+    );
     #[allow(non_upper_case_globals)]
-    pub const RetroarchCore: DocumentKind =
-        DocumentKind::new(RETROARCH_CORE_SCHEMA_ID, "retroarch-core");
+    pub const RetroarchCore: DocumentKind = DocumentKind::new(
+        RETROARCH_CORE_SCHEMA_ID,
+        "retroarch-core",
+        schema::RETROARCH_CORE_SCHEMA,
+    );
     #[allow(non_upper_case_globals)]
-    pub const GenericExecutable: DocumentKind =
-        DocumentKind::new(GENERIC_EXECUTABLE_SCHEMA_ID, "generic-executable");
+    pub const GenericExecutable: DocumentKind = DocumentKind::new(
+        GENERIC_EXECUTABLE_SCHEMA_ID,
+        "generic-executable",
+        schema::GENERIC_EXECUTABLE_SCHEMA,
+    );
     #[allow(non_upper_case_globals)]
-    pub const RetroarchTemplate: DocumentKind =
-        DocumentKind::new(RETROARCH_TEMPLATE_SCHEMA_ID, "retroarch-template");
+    pub const RetroarchTemplate: DocumentKind = DocumentKind::new(
+        RETROARCH_TEMPLATE_SCHEMA_ID,
+        "retroarch-template",
+        schema::RETROARCH_TEMPLATE_SCHEMA,
+    );
     #[allow(non_upper_case_globals)]
-    pub const GenericTemplate: DocumentKind =
-        DocumentKind::new(GENERIC_TEMPLATE_SCHEMA_ID, "generic-template");
+    pub const GenericTemplate: DocumentKind = DocumentKind::new(
+        GENERIC_TEMPLATE_SCHEMA_ID,
+        "generic-template",
+        schema::GENERIC_TEMPLATE_SCHEMA,
+    );
 
     pub const ALL: [DocumentKind; 11] = [
         DocumentKind::RetroarchDistribution,
@@ -231,5 +246,58 @@ impl Ioquake3Template {
 impl Yquake2Template {
     pub fn from_json(value: &Json) -> Result<Self, DocumentError> {
         Self::parse_at(value, JSON_LOCATION, &path_grammar())
+    }
+}
+
+pub mod schema {
+    //! Schema lookup and validation across the core and every plugin.
+
+    use crate::json::Json;
+
+    pub use crate::core_schema::{
+        validate, ALIASES_SCHEMA, ERROR_SCHEMA, GAME_SCHEMA, OPTIONS_SCHEMA, PRESENTATION_SCHEMA,
+        PRESETS_SCHEMA, PRESET_SCHEMA, SYSTEM_FILES_SCHEMA, SYSTEM_SCHEMA, TOOL_SCHEMA,
+        VALIDATE_RESULT_SCHEMA,
+    };
+    pub use crate::ioquake3::IOQUAKE3_TEMPLATE_SCHEMA;
+    pub use crate::yquake2::YQUAKE2_TEMPLATE_SCHEMA;
+
+    pub const RETROARCH_DISTRIBUTION_SCHEMA: &str =
+        include_str!("../../schemas/plugins/retroarch/distribution.schema.json");
+    pub const RETROARCH_CORE_SCHEMA: &str =
+        include_str!("../../schemas/plugins/retroarch/core.schema.json");
+    pub const PROBE_OUTPUT_SCHEMA: &str =
+        include_str!("../../schemas/plugins/retroarch/core-probe.schema.json");
+    pub const RETROARCH_TEMPLATE_SCHEMA: &str =
+        include_str!("../../schemas/plugins/retroarch/template.schema.json");
+    pub const GENERIC_EXECUTABLE_SCHEMA: &str =
+        include_str!("../../schemas/plugins/generic/executable.schema.json");
+    pub const GENERIC_TEMPLATE_SCHEMA: &str =
+        include_str!("../../schemas/plugins/generic/template.schema.json");
+
+    fn plugin_schema_text(name: &str) -> Option<&'static str> {
+        match name {
+            "retroarch-distribution" | "nitropod.retroarch.distribution" => {
+                Some(RETROARCH_DISTRIBUTION_SCHEMA)
+            }
+            "retroarch-core" | "nitropod.retroarch.core" => Some(RETROARCH_CORE_SCHEMA),
+            "probe-output" | "nitropod.retroarch.core-probe" => Some(PROBE_OUTPUT_SCHEMA),
+            "retroarch-template" | "nitropod.retroarch.template" => Some(RETROARCH_TEMPLATE_SCHEMA),
+            "generic-executable" | "nitropod.generic.executable" => Some(GENERIC_EXECUTABLE_SCHEMA),
+            "generic-template" | "nitropod.generic.template" => Some(GENERIC_TEMPLATE_SCHEMA),
+            "yquake2-template" | "nitropod.yquake2.template" => Some(YQUAKE2_TEMPLATE_SCHEMA),
+            "ioquake3-template" | "nitropod.ioquake3.template" => Some(IOQUAKE3_TEMPLATE_SCHEMA),
+            _ => None,
+        }
+    }
+
+    pub fn schema_text(name: &str) -> Result<&'static str, String> {
+        plugin_schema_text(name)
+            .or_else(|| crate::core_schema::core_schema_text(name))
+            .ok_or_else(|| format!("unknown schema name \"{}\"", name))
+    }
+
+    pub fn validate_schema(name: &str, instance: &Json) -> Result<(), String> {
+        crate::core_schema::validate_text(name, schema_text(name)?, instance)
     }
 }

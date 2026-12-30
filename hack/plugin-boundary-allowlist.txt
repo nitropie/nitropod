@@ -12,16 +12,6 @@ nix/lib/ioquake3.nix
 nix/lib/presets.nix
 nix/lib/retroarch.nix
 nix/lib/yquake2.nix
-nix/probe.nix
-probe/nitropod-libretro-probe.c
-schemas/generic-executable.schema.json
-schemas/generic-template.schema.json
-schemas/ioquake3-template.schema.json
-schemas/probe-output.schema.json
-schemas/retroarch-core.schema.json
-schemas/retroarch-distribution.schema.json
-schemas/retroarch-template.schema.json
-schemas/yquake2-template.schema.json
 src/document.rs
 src/engines/flavor.rs
 src/engines/mod.rs
@@ -36,7 +26,6 @@ src/protocol/retroarch_rows.rs
 src/retroarch.rs
 src/retroarch/specialization_tests.rs
 src/root.rs
-src/schema.rs
 src/yquake2.rs
 tests/plugins/ioquake3/main.rs
 tests/plugins/yquake2/main.rs

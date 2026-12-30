@@ -1,7 +1,7 @@
 //! Nitropod catalog, template, system, preset and presentation documents.
 
+use crate::core_schema;
 use crate::json::{self, Json};
-use crate::schema;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -334,7 +334,7 @@ fn check_document_header(
             version,
         });
     }
-    schema::validate_schema(schema_id, value).map_err(|error| {
+    core_schema::validate_text(schema_id, kind.schema_text(), value).map_err(|error| {
         invalid(
             location,
             schema_id,
@@ -804,8 +804,13 @@ pub(crate) fn parse_core_option_apply(
 ) -> Result<Option<BTreeMap<String, Vec<Action>>>, DocumentError> {
     let schema_id = RETROARCH_CORE_SCHEMA_ID;
     let location = "<json>";
-    schema::validate_core_option_apply_schema(value)
-        .map_err(|error| invalid(location, schema_id, error))?;
+    core_schema::validate_subschema(
+        schema_id,
+        DocumentKind::RetroarchCore.schema_text(),
+        &["properties", "options", "items", "properties", "apply"],
+        value,
+    )
+    .map_err(|error| invalid(location, schema_id, error))?;
     parse_option_apply(value, key, value_type, schema_id, location).map(Some)
 }
 

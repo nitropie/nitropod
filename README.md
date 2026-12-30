@@ -34,7 +34,8 @@ nitropod merge-core --spec <spec.json> --probe <probe.json> [--output <core.json
 - `run` validates and evaluates a preset, prepares the per-launch runtime and
   executes the selected handler.
 
-The JSON schemas shipped with the crate are under `schemas/`.
+The JSON schemas shipped with the crate are under `schemas/`; each engine
+plugin keeps its own under `schemas/plugins/<plugin>/`.
 
 ## RetroArch config placement
 

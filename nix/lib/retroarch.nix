@@ -1,7 +1,7 @@
 {
   helpers,
   nitropod ? helpers.pkgs.callPackage ../package.nix { },
-  probe ? helpers.pkgs.callPackage ../probe.nix { },
+  probe ? helpers.pkgs.callPackage ../tools/plugins/retroarch/probe.nix { },
 }:
 let
   inherit (helpers)

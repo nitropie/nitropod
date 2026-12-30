@@ -17,6 +17,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 pub const IOQUAKE3_TEMPLATE_SCHEMA_ID: &str = "nitropod.ioquake3.template";
+pub const IOQUAKE3_TEMPLATE_SCHEMA: &str =
+    include_str!("../schemas/plugins/ioquake3/template.schema.json");
 pub const DEFAULT_IOQUAKE3_HOME_PATH: &str = "ioquake3";
 const BASE_GAME: &str = "baseq3";
 
@@ -38,7 +40,13 @@ impl Ioquake3Template {
         grammar: &PathGrammar,
     ) -> Result<Self, DocumentError> {
         let schema_id = IOQUAKE3_TEMPLATE_SCHEMA_ID;
-        let header = parse_standalone_template(value, schema_id, location, grammar)?;
+        let header = parse_standalone_template(
+            value,
+            schema_id,
+            IOQUAKE3_TEMPLATE_SCHEMA,
+            location,
+            grammar,
+        )?;
         let exe_text = string_field(header.object, "executable", schema_id, location)?;
         let executable = parse_catalog_ref(exe_text, schema_id, location)?;
         let save_dir = string_field(header.object, "saveDir", schema_id, location)?.to_string();

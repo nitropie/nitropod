@@ -17,6 +17,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 pub const YQUAKE2_TEMPLATE_SCHEMA_ID: &str = "nitropod.yquake2.template";
+pub const YQUAKE2_TEMPLATE_SCHEMA: &str =
+    include_str!("../schemas/plugins/yquake2/template.schema.json");
 pub const DEFAULT_YQUAKE2_CFG_DIR: &str = "yquake2";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,7 +40,13 @@ impl Yquake2Template {
         grammar: &PathGrammar,
     ) -> Result<Self, DocumentError> {
         let schema_id = YQUAKE2_TEMPLATE_SCHEMA_ID;
-        let header = parse_standalone_template(value, schema_id, location, grammar)?;
+        let header = parse_standalone_template(
+            value,
+            schema_id,
+            YQUAKE2_TEMPLATE_SCHEMA,
+            location,
+            grammar,
+        )?;
         let executables_value = header
             .object
             .get("executables")

@@ -5,7 +5,7 @@ repo=${PLUGIN_BOUNDARY_REPO:-$(git rev-parse --show-toplevel)}
 cd "$repo"
 allowlist=${PLUGIN_BOUNDARY_ALLOWLIST:-hack/plugin-boundary-allowlist.txt}
 
-scan=(src tests schemas probe tools nix docs)
+scan=(src tests schemas tools nix docs)
 exempt=(
   ":(exclude)src/plugins/mod.rs"
   ":(exclude)src/lib.rs"

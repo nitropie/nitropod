@@ -1,4 +1,4 @@
-//! Schema validation for the protocol documents and their shipped schemas.
+//! Engine-neutral JSON schema validator and the core schema table.
 
 use crate::json::{self, Json};
 
@@ -6,77 +6,57 @@ pub const OPTIONS_SCHEMA: &str = include_str!("../schemas/options.schema.json");
 pub const PRESETS_SCHEMA: &str = include_str!("../schemas/presets.schema.json");
 pub const VALIDATE_RESULT_SCHEMA: &str = include_str!("../schemas/validate-result.schema.json");
 pub const ERROR_SCHEMA: &str = include_str!("../schemas/error.schema.json");
-pub const RETROARCH_DISTRIBUTION_SCHEMA: &str =
-    include_str!("../schemas/retroarch-distribution.schema.json");
-pub const RETROARCH_CORE_SCHEMA: &str = include_str!("../schemas/retroarch-core.schema.json");
-pub const PROBE_OUTPUT_SCHEMA: &str = include_str!("../schemas/probe-output.schema.json");
 pub const ALIASES_SCHEMA: &str = include_str!("../schemas/aliases.schema.json");
 pub const SYSTEM_FILES_SCHEMA: &str = include_str!("../schemas/system-files.schema.json");
 pub const TOOL_SCHEMA: &str = include_str!("../schemas/tool.schema.json");
-pub const GENERIC_EXECUTABLE_SCHEMA: &str =
-    include_str!("../schemas/generic-executable.schema.json");
-pub const RETROARCH_TEMPLATE_SCHEMA: &str =
-    include_str!("../schemas/retroarch-template.schema.json");
-pub const GENERIC_TEMPLATE_SCHEMA: &str = include_str!("../schemas/generic-template.schema.json");
-pub const YQUAKE2_TEMPLATE_SCHEMA: &str = include_str!("../schemas/yquake2-template.schema.json");
-pub const IOQUAKE3_TEMPLATE_SCHEMA: &str = include_str!("../schemas/ioquake3-template.schema.json");
 pub const SYSTEM_SCHEMA: &str = include_str!("../schemas/system.schema.json");
 pub const PRESET_SCHEMA: &str = include_str!("../schemas/preset.schema.json");
 pub const PRESENTATION_SCHEMA: &str = include_str!("../schemas/presentation.schema.json");
 pub const GAME_SCHEMA: &str = include_str!("../schemas/game.schema.json");
 
-pub fn schema_text(name: &str) -> Result<&'static str, String> {
+pub(crate) fn core_schema_text(name: &str) -> Option<&'static str> {
     match name {
-        "options" | "nitropod.options" => Ok(OPTIONS_SCHEMA),
-        "presets" | "nitropod.presets" => Ok(PRESETS_SCHEMA),
-        "validate-result" | "nitropod.validate-result" => Ok(VALIDATE_RESULT_SCHEMA),
-        "error" | "nitropod.error" => Ok(ERROR_SCHEMA),
-        "retroarch-distribution" | "nitropod.retroarch.distribution" => {
-            Ok(RETROARCH_DISTRIBUTION_SCHEMA)
-        }
-        "retroarch-core" | "nitropod.retroarch.core" => Ok(RETROARCH_CORE_SCHEMA),
-        "probe-output" | "nitropod.retroarch.core-probe" => Ok(PROBE_OUTPUT_SCHEMA),
-        "aliases" | "nitropod.aliases" => Ok(ALIASES_SCHEMA),
-        "system-files" | "nitropod.system-files" => Ok(SYSTEM_FILES_SCHEMA),
-        "tool" | "nitropod.tool" => Ok(TOOL_SCHEMA),
-        "generic-executable" | "nitropod.generic.executable" => Ok(GENERIC_EXECUTABLE_SCHEMA),
-        "retroarch-template" | "nitropod.retroarch.template" => Ok(RETROARCH_TEMPLATE_SCHEMA),
-        "generic-template" | "nitropod.generic.template" => Ok(GENERIC_TEMPLATE_SCHEMA),
-        "yquake2-template" | "nitropod.yquake2.template" => Ok(YQUAKE2_TEMPLATE_SCHEMA),
-        "ioquake3-template" | "nitropod.ioquake3.template" => Ok(IOQUAKE3_TEMPLATE_SCHEMA),
-        "system" | "nitropod.system" => Ok(SYSTEM_SCHEMA),
-        "preset" | "nitropod.preset" => Ok(PRESET_SCHEMA),
-        "presentation" | "nitropod.presentation" => Ok(PRESENTATION_SCHEMA),
-        "game" | "nitropod.game" => Ok(GAME_SCHEMA),
-        other => Err(format!("unknown schema name \"{}\"", other)),
+        "options" | "nitropod.options" => Some(OPTIONS_SCHEMA),
+        "presets" | "nitropod.presets" => Some(PRESETS_SCHEMA),
+        "validate-result" | "nitropod.validate-result" => Some(VALIDATE_RESULT_SCHEMA),
+        "error" | "nitropod.error" => Some(ERROR_SCHEMA),
+        "aliases" | "nitropod.aliases" => Some(ALIASES_SCHEMA),
+        "system-files" | "nitropod.system-files" => Some(SYSTEM_FILES_SCHEMA),
+        "tool" | "nitropod.tool" => Some(TOOL_SCHEMA),
+        "system" | "nitropod.system" => Some(SYSTEM_SCHEMA),
+        "preset" | "nitropod.preset" => Some(PRESET_SCHEMA),
+        "presentation" | "nitropod.presentation" => Some(PRESENTATION_SCHEMA),
+        "game" | "nitropod.game" => Some(GAME_SCHEMA),
+        _ => None,
     }
 }
 
-pub fn validate_schema(name: &str, instance: &Json) -> Result<(), String> {
-    let text = schema_text(name)?;
+pub(crate) fn validate_text(name: &str, text: &str, instance: &Json) -> Result<(), String> {
     let schema =
         json::parse(text).map_err(|error| format!("invalid schema {}: {}", name, error))?;
     validate(&schema, instance).map_err(|error| format!("{} schema violation: {}", name, error))
 }
 
-pub(crate) fn validate_core_option_apply_schema(instance: &Json) -> Result<(), String> {
-    let schema_name = "nitropod.retroarch.core";
-    let schema = json::parse(RETROARCH_CORE_SCHEMA)
-        .map_err(|error| format!("invalid schema {}: {}", schema_name, error))?;
-    let apply_schema = schema
-        .get("properties")
-        .and_then(|properties| properties.get("options"))
-        .and_then(|options| options.get("items"))
-        .and_then(|items| items.get("properties"))
-        .and_then(|properties| properties.get("apply"))
-        .ok_or_else(|| {
-            format!(
-                "invalid schema {}: missing option apply schema",
-                schema_name
-            )
-        })?;
-    validate(apply_schema, instance)
-        .map_err(|error| format!("{} schema violation: {}", schema_name, error))
+pub(crate) fn validate_core_schema(name: &str, instance: &Json) -> Result<(), String> {
+    let text = core_schema_text(name).ok_or_else(|| format!("unknown schema name \"{}\"", name))?;
+    validate_text(name, text, instance)
+}
+
+pub(crate) fn validate_subschema(
+    name: &str,
+    text: &str,
+    property_path: &[&str],
+    instance: &Json,
+) -> Result<(), String> {
+    let schema =
+        json::parse(text).map_err(|error| format!("invalid schema {}: {}", name, error))?;
+    let mut current = &schema;
+    for segment in property_path {
+        current = current
+            .get(segment)
+            .ok_or_else(|| format!("invalid schema {}: missing option apply schema", name))?;
+    }
+    validate(current, instance).map_err(|error| format!("{} schema violation: {}", name, error))
 }
 
 pub fn validate(schema: &Json, instance: &Json) -> Result<(), String> {

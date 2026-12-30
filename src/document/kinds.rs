@@ -4,19 +4,33 @@ use super::{
     ALIASES_SCHEMA_ID, PRESENTATION_SCHEMA_ID, PRESET_SCHEMA_ID, SYSTEM_FILES_SCHEMA_ID,
     SYSTEM_SCHEMA_ID, TOOL_SCHEMA_ID,
 };
+use crate::core_schema::{
+    ALIASES_SCHEMA, PRESENTATION_SCHEMA, PRESET_SCHEMA, SYSTEM_FILES_SCHEMA, SYSTEM_SCHEMA,
+    TOOL_SCHEMA,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DocumentKind {
     schema_id: &'static str,
     schema_name: &'static str,
+    schema_text: &'static str,
 }
 
 impl DocumentKind {
-    pub(crate) const fn new(schema_id: &'static str, schema_name: &'static str) -> Self {
+    pub(crate) const fn new(
+        schema_id: &'static str,
+        schema_name: &'static str,
+        schema_text: &'static str,
+    ) -> Self {
         DocumentKind {
             schema_id,
             schema_name,
+            schema_text,
         }
+    }
+
+    pub(crate) fn schema_text(self) -> &'static str {
+        self.schema_text
     }
 
     pub fn schema_id(self) -> &'static str {
@@ -28,18 +42,20 @@ impl DocumentKind {
     }
 
     #[allow(non_upper_case_globals)]
-    pub const Aliases: DocumentKind = DocumentKind::new(ALIASES_SCHEMA_ID, "aliases");
+    pub const Aliases: DocumentKind =
+        DocumentKind::new(ALIASES_SCHEMA_ID, "aliases", ALIASES_SCHEMA);
     #[allow(non_upper_case_globals)]
-    pub const SystemFiles: DocumentKind = DocumentKind::new(SYSTEM_FILES_SCHEMA_ID, "system-files");
+    pub const SystemFiles: DocumentKind =
+        DocumentKind::new(SYSTEM_FILES_SCHEMA_ID, "system-files", SYSTEM_FILES_SCHEMA);
     #[allow(non_upper_case_globals)]
-    pub const Tool: DocumentKind = DocumentKind::new(TOOL_SCHEMA_ID, "tool");
+    pub const Tool: DocumentKind = DocumentKind::new(TOOL_SCHEMA_ID, "tool", TOOL_SCHEMA);
     #[allow(non_upper_case_globals)]
-    pub const System: DocumentKind = DocumentKind::new(SYSTEM_SCHEMA_ID, "system");
+    pub const System: DocumentKind = DocumentKind::new(SYSTEM_SCHEMA_ID, "system", SYSTEM_SCHEMA);
     #[allow(non_upper_case_globals)]
-    pub const Preset: DocumentKind = DocumentKind::new(PRESET_SCHEMA_ID, "preset");
+    pub const Preset: DocumentKind = DocumentKind::new(PRESET_SCHEMA_ID, "preset", PRESET_SCHEMA);
     #[allow(non_upper_case_globals)]
     pub const Presentation: DocumentKind =
-        DocumentKind::new(PRESENTATION_SCHEMA_ID, "presentation");
+        DocumentKind::new(PRESENTATION_SCHEMA_ID, "presentation", PRESENTATION_SCHEMA);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

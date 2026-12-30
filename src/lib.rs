@@ -1,6 +1,7 @@
 //! Nitropie launch option configurator framework.
 
 pub mod cli;
+mod core_schema;
 pub mod document;
 pub(crate) mod engines;
 pub mod evaluation;
@@ -16,7 +17,6 @@ pub mod protocol;
 pub mod repair;
 pub mod retroarch;
 pub mod root;
-pub mod schema;
 pub(crate) mod standalone;
 pub mod yquake2;
 
@@ -49,7 +49,7 @@ pub use plugin::{
     CatalogView, EffectiveConfig, Fix, Handler, HandlerError, LaunchFile, LaunchLink, LaunchPlan,
     Problem, ProblemKind, ResolvedSelection,
 };
-pub use plugins::handler_for;
+pub use plugins::{handler_for, schema};
 pub use probe::{merge_core, ProbeError};
 pub use protocol::{options_document, presets_document, repair_document, validate_document};
 pub use repair::{repair_preset, RepairResult};

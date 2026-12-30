@@ -13,8 +13,8 @@ The crate lives at the repository root: `Cargo.toml`, `Cargo.lock`, `src/`,
   process arguments, calls `nitropod::run_cli` and exits with its result.
 - Modules form six layers. A module may import only modules in a lower layer
   or its own submodules; do not add a cycle between modules.
-  1. `json` and `schema`: the JSON model and the validator with the core
-     schema table.
+  1. `json` and `core_schema`: the JSON model and the engine-neutral validator
+     with the core schema table.
   2. `document` and `game`: core documents (catalog references, aliases,
      system files, tools, rules, system indexes, presets, presentation) and
      game manifests. `document` also defines the engine-neutral selection
@@ -48,8 +48,9 @@ The crate lives at the repository root: `Cargo.toml`, `Cargo.lock`, `src/`,
 
 ## Schemas and documents
 
-The files under `schemas/` are the JSON schemas for catalog objects, templates,
-presentations, presets, system indexes, protocol outputs and errors. Keep the
+The files under `schemas/` are the JSON schemas for core catalog objects,
+templates, presentations, presets, system indexes, protocol outputs and errors.
+Each engine plugin keeps its schemas under `schemas/plugins/<plugin>/`. Keep the
 Rust serializers and schemas in sync. Document changes are backward compatible
 within a protocol version; a breaking change needs a new version.
 
@@ -83,7 +84,7 @@ git grep -inE '(^|[^[:alnum:]_])(nix|nixos)([^[:alnum:]_]|$)|/nix/' -- \
   src tests schemas
 ```
 
-Include `man` in the paths if a manual page is added. Packaging, flake
+Include `man`, `tools` and `docs` in the paths when those directories exist. Packaging, flake
 definitions and appliance wiring belong outside `src/`, `tests/` and
 `schemas/`.
 

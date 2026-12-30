@@ -2,7 +2,7 @@
   pkgs,
   nitropod,
   mkLib,
-  probe ? pkgs.callPackage ../probe.nix { },
+  probe ? pkgs.callPackage ../tools/plugins/retroarch/probe.nix { },
 }:
 let
   scripts = import ./scripts.nix { inherit pkgs; };

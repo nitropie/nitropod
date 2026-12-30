@@ -1,7 +1,7 @@
 //! Game manifest (`.game`) loading and relative path confinement.
 
+use crate::core_schema;
 use crate::json::{self, Json};
-use crate::schema;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -102,7 +102,7 @@ pub fn parse_game_manifest(path: &Path, text: &str) -> Result<GameManifest, Game
         path: path.to_path_buf(),
         message,
     })?;
-    schema::validate_schema(GAME_SCHEMA_ID, &value).map_err(|message| {
+    core_schema::validate_core_schema(GAME_SCHEMA_ID, &value).map_err(|message| {
         GameError::InvalidManifest {
             path: path.to_path_buf(),
             message,

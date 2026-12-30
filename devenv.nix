@@ -23,7 +23,7 @@ in
   };
 
   scripts.check-nix-boundary.exec = ''
-    paths=(src tests schemas probe)
+    paths=(src tests schemas)
     for optional in man tools docs; do
       if [ -d "$optional" ]; then
         paths+=("$optional")
@@ -53,13 +53,13 @@ in
       enable = true;
       entry = "check-nix-boundary";
       pass_filenames = false;
-      files = "^(src|tests|schemas|man|probe|tools|docs)/";
+      files = "^(src|tests|schemas|man|tools|docs)/";
     };
     check-plugin-boundary = {
       enable = true;
       entry = "check-plugin-boundary";
       pass_filenames = false;
-      files = "^(src|tests|schemas|probe|tools|nix|docs|hack)/";
+      files = "^(src|tests|schemas|tools|nix|docs|hack)/";
     };
     check-plugin-boundary-test = {
       enable = true;

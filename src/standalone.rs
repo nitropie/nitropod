@@ -1,5 +1,6 @@
 //! Shared template parsing, validation, and video-option helpers for standalone engine handlers.
 
+use crate::core_schema;
 use crate::document::{
     invalid, object_value, parse_rules, parse_template_options, string_field, DocumentError,
     PathGrammar, Rule, SelectionValue, TemplateOption, SUPPORTED_DOCUMENT_VERSION,
@@ -7,7 +8,6 @@ use crate::document::{
 use crate::game::content_directory_basename;
 use crate::json::Json;
 use crate::plugin::{EffectiveConfig, HandlerError};
-use crate::schema;
 
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
@@ -29,6 +29,7 @@ pub(crate) struct ParsedStandaloneHeader<'a> {
 pub(crate) fn parse_standalone_template<'a>(
     value: &'a Json,
     schema_id: &str,
+    schema_text: &str,
     location: &str,
     grammar: &PathGrammar,
 ) -> Result<ParsedStandaloneHeader<'a>, DocumentError> {
@@ -59,7 +60,7 @@ pub(crate) fn parse_standalone_template<'a>(
             version,
         });
     }
-    schema::validate_schema(schema_id, value).map_err(|error| {
+    core_schema::validate_text(schema_id, schema_text, value).map_err(|error| {
         invalid(
             location,
             schema_id,

@@ -1868,3 +1868,87 @@ fn rejects_malformed_rule_condition_paths_with_stable_messages() {
         );
     }
 }
+
+const SCHEMA_FILES: [(&str, &str, &str); 19] = [
+    ("options", "nitropod.options", "schemas/options.schema.json"),
+    ("presets", "nitropod.presets", "schemas/presets.schema.json"),
+    (
+        "validate-result",
+        "nitropod.validate-result",
+        "schemas/validate-result.schema.json",
+    ),
+    ("error", "nitropod.error", "schemas/error.schema.json"),
+    ("aliases", "nitropod.aliases", "schemas/aliases.schema.json"),
+    (
+        "system-files",
+        "nitropod.system-files",
+        "schemas/system-files.schema.json",
+    ),
+    ("tool", "nitropod.tool", "schemas/tool.schema.json"),
+    ("system", "nitropod.system", "schemas/system.schema.json"),
+    ("preset", "nitropod.preset", "schemas/preset.schema.json"),
+    (
+        "presentation",
+        "nitropod.presentation",
+        "schemas/presentation.schema.json",
+    ),
+    ("game", "nitropod.game", "schemas/game.schema.json"),
+    (
+        "retroarch-distribution",
+        "nitropod.retroarch.distribution",
+        "schemas/plugins/retroarch/distribution.schema.json",
+    ),
+    (
+        "retroarch-core",
+        "nitropod.retroarch.core",
+        "schemas/plugins/retroarch/core.schema.json",
+    ),
+    (
+        "probe-output",
+        "nitropod.retroarch.core-probe",
+        "schemas/plugins/retroarch/core-probe.schema.json",
+    ),
+    (
+        "retroarch-template",
+        "nitropod.retroarch.template",
+        "schemas/plugins/retroarch/template.schema.json",
+    ),
+    (
+        "generic-executable",
+        "nitropod.generic.executable",
+        "schemas/plugins/generic/executable.schema.json",
+    ),
+    (
+        "generic-template",
+        "nitropod.generic.template",
+        "schemas/plugins/generic/template.schema.json",
+    ),
+    (
+        "yquake2-template",
+        "nitropod.yquake2.template",
+        "schemas/plugins/yquake2/template.schema.json",
+    ),
+    (
+        "ioquake3-template",
+        "nitropod.ioquake3.template",
+        "schemas/plugins/ioquake3/template.schema.json",
+    ),
+];
+
+#[test]
+fn schema_names_resolve_to_the_shipped_schema_files() {
+    for (name, id, file) in SCHEMA_FILES {
+        let expected = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(file))
+            .unwrap_or_else(|error| panic!("read {}: {}", file, error));
+        assert_eq!(schema::schema_text(name).expect(name), expected, "{}", name);
+        assert_eq!(schema::schema_text(id).expect(id), expected, "{}", id);
+    }
+    assert_eq!(
+        schema::schema_text("retroarch-nope"),
+        Err("unknown schema name \"retroarch-nope\"".to_string())
+    );
+    assert_eq!(
+        schema::validate_schema("nitropod.nope", &Json::Null),
+        Err("unknown schema name \"nitropod.nope\"".to_string())
+    );
+}
