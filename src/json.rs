@@ -85,6 +85,42 @@ impl Json {
     }
 }
 
+/// The object behind the value, or the message that names what was expected.
+///
+/// Callers map the message into their own error type.
+pub(crate) fn require_object<'a>(
+    value: &'a Json,
+    what: &str,
+) -> Result<&'a BTreeMap<String, Json>, String> {
+    value
+        .as_object()
+        .ok_or_else(|| format!("{} must be an object", what))
+}
+
+pub(crate) fn require_array<'a>(value: &'a Json, what: &str) -> Result<&'a [Json], String> {
+    value
+        .as_array()
+        .ok_or_else(|| format!("{} must be an array", what))
+}
+
+pub(crate) fn require_string<'a>(value: &'a Json, what: &str) -> Result<&'a str, String> {
+    value
+        .as_str()
+        .ok_or_else(|| format!("{} must be a string", what))
+}
+
+/// Fails with the first key (in key order) that is not in `allowed`.
+pub(crate) fn reject_unknown_fields(
+    object: &BTreeMap<String, Json>,
+    allowed: &[&str],
+    what: &str,
+) -> Result<(), String> {
+    match object.keys().find(|key| !allowed.contains(&key.as_str())) {
+        Some(key) => Err(format!("{} has unknown field \"{}\"", what, key)),
+        None => Ok(()),
+    }
+}
+
 fn write_string(value: &str, output: &mut String) {
     output.push('"');
     for character in value.chars() {
@@ -415,5 +451,58 @@ impl<'a> Parser<'a> {
                 _ => return Err(format!("expected ',' or '}}' at byte {}", self.position)),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn object_of(keys: &[&str]) -> BTreeMap<String, Json> {
+        keys.iter()
+            .map(|key| (key.to_string(), Json::Null))
+            .collect()
+    }
+
+    #[test]
+    fn accessors_return_the_value_or_name_the_expected_type() {
+        let object = Json::object();
+        let array = Json::Array(vec![Json::Null]);
+        let string = Json::String("text".to_string());
+
+        assert!(require_object(&object, "thing").is_ok());
+        assert_eq!(require_array(&array, "thing").map(<[Json]>::len), Ok(1));
+        assert_eq!(require_string(&string, "thing"), Ok("text"));
+
+        assert_eq!(
+            require_object(&string, "option definition"),
+            Err("option definition must be an object".to_string())
+        );
+        assert_eq!(
+            require_array(&object, "field \"values\""),
+            Err("field \"values\" must be an array".to_string())
+        );
+        assert_eq!(
+            require_string(&array, "key"),
+            Err("key must be a string".to_string())
+        );
+    }
+
+    #[test]
+    fn unknown_fields_are_rejected_in_key_order() {
+        let allowed = ["a", "b"];
+
+        assert_eq!(
+            reject_unknown_fields(&object_of(&["a", "b"]), &allowed, "spec"),
+            Ok(())
+        );
+        assert_eq!(
+            reject_unknown_fields(&object_of(&[]), &allowed, "spec"),
+            Ok(())
+        );
+        assert_eq!(
+            reject_unknown_fields(&object_of(&["a", "z", "c"]), &allowed, "spec"),
+            Err("spec has unknown field \"c\"".to_string())
+        );
     }
 }

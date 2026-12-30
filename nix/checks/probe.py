@@ -11,26 +11,7 @@ import tempfile
 import time
 from pathlib import Path
 
-
-class Failure(Exception):
-    pass
-
-
-def fail(message):
-    raise Failure(message)
-
-
-def require(condition, message):
-    if not condition:
-        fail(message)
-
-
-def require_equal(actual, expected, label):
-    if actual != expected:
-        fail(
-            f"{label}: expected {json.dumps(expected, sort_keys=True, default=repr)} "
-            f"got {json.dumps(actual, sort_keys=True, default=repr)}"
-        )
+from common import Failure, fail, require, require_equal, write_json
 
 
 def parse_single_json(raw, label):
@@ -47,10 +28,6 @@ def parse_single_json(raw, label):
     if text[end:].strip() != "":
         fail(f"{label}: trailing data after JSON document: {text!r}")
     return value
-
-
-def write_json(path, value):
-    path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
 SPEC = {
@@ -662,7 +639,8 @@ class Check:
         return result
 
 
-def run_checks(check):
+def check_option_documents(check):
+    """Every fixture's option document, via stdout and via file output."""
     fixtures = check.fixtures
 
     check.expect_success_stdout(
@@ -726,6 +704,11 @@ def run_checks(check):
         [fixtures / "zero.so"], ZERO_DOCUMENT, "zero options file output"
     )
 
+
+def check_init_opt_in(check):
+    """--allow-init runs retro_init and retro_deinit only on request."""
+    fixtures = check.fixtures
+
     init_marker = check.next_path("init-marker", ".txt")
     check.expect_success_stdout(
         [fixtures / "init_only.so"], ZERO_DOCUMENT, "init ignored without opt-in"
@@ -786,6 +769,11 @@ def run_checks(check):
     )
     check.cases.append("partial init callbacks and optional deinit")
 
+
+def check_noisy_output(check):
+    """Constructor and environment stdout noise moves to stderr."""
+    fixtures = check.fixtures
+
     noisy_stderr = (
         b'constructor stdout noise\nenvironment stdout noise {"fake":true}\n'
     )
@@ -815,6 +803,11 @@ def run_checks(check):
         "noisy file document",
     )
     check.cases.append("noisy file document")
+
+
+def check_output_modes(check):
+    """Output file modes under a restrictive umask."""
+    fixtures = check.fixtures
 
     existing_mode = check.next_path("existing-mode-output")
     existing_mode.write_bytes(b"SENTINEL\n")
@@ -864,6 +857,11 @@ def run_checks(check):
     )
     check.cases.append("new output respects umask 027")
 
+
+def check_unsupported_destinations(check):
+    """Symlink and FIFO destinations are rejected untouched."""
+    fixtures = check.fixtures
+
     symlink_target = check.next_path("symlink-target")
     symlink_target.write_bytes(b"TARGET\n")
     symlink_output = check.next_path("symlink-output")
@@ -896,6 +894,11 @@ def run_checks(check):
         "fifo output must remain a FIFO",
     )
     check.cases.append("fifo output rejected and left in place")
+
+
+def check_load_failures(check):
+    """Libraries that cannot load, lack symbols or crash leave no output."""
+    fixtures = check.fixtures
 
     check.expect_failure(
         [fixtures / "does-not-exist.so"],
@@ -934,6 +937,11 @@ def run_checks(check):
             not output_path.exists(),
             f"{label}: failure created output file {output_path}",
         )
+
+
+def check_timeouts(check):
+    """Hanging fixtures time out with exit 124 and leave no temporary files."""
+    fixtures = check.fixtures
 
     for fixture_name, extra, label in [
         ("hang_ctor.so", [], "hanging constructor"),
@@ -995,6 +1003,11 @@ def run_checks(check):
     )
     check.cases.append("hanging destructor stdout pre-dlclose document")
 
+
+def check_invalid_utf8(check):
+    """Invalid UTF-8 in probe output is rejected."""
+    fixtures = check.fixtures
+
     for fixture_name, label in [
         ("invalid_utf8_v1.so", "invalid UTF-8 v1"),
         ("invalid_utf8_v2.so", "invalid UTF-8 v2"),
@@ -1020,6 +1033,11 @@ def run_checks(check):
             expected_code=1,
             stderr_part="not valid UTF-8",
         )
+
+
+def check_cli_usage(check):
+    """Usage errors and unwritable output paths."""
+    fixtures = check.fixtures
 
     zero_fixture = fixtures / "zero.so"
     sentinel = check.next_path("cli-sentinel")
@@ -1078,6 +1096,18 @@ def run_checks(check):
         stderr_part="cannot open output",
     )
     require(not missing_parent.exists(), "missing parent output unexpectedly exists")
+
+
+def run_checks(check):
+    check_option_documents(check)
+    check_init_opt_in(check)
+    check_noisy_output(check)
+    check_output_modes(check)
+    check_unsupported_destinations(check)
+    check_load_failures(check)
+    check_timeouts(check)
+    check_invalid_utf8(check)
+    check_cli_usage(check)
 
 
 def main():

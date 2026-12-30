@@ -6,6 +6,7 @@
   fixtures ? import ./probe-fixtures.nix { inherit pkgs; },
 }:
 let
+  scripts = import ./scripts.nix { inherit pkgs; };
   nitropodLib = mkLib {
     inherit pkgs nitropod probe;
   };
@@ -2227,7 +2228,7 @@ builtins.deepSeq allEvalChecks (
               chmod 700 "$XDG_RUNTIME_DIR"
               test -d ${standaloneRoot}/templates/quake2
               test -d ${standaloneRoot}/templates/quake3
-              python3 ${./lib.py} ${nitropod}/bin/nitropod ${root} "$out" \
+              PYTHONPATH=${scripts} python3 ${scripts}/lib.py ${nitropod}/bin/nitropod ${root} "$out" \
                 ${nullLaunchTemplate.file} ${inheritLaunchTemplate.file} ${probedRoot}
             ''
         )

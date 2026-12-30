@@ -1,10 +1,11 @@
 //! Pure mapping and merge logic for libretro core probe output.
 
 use crate::document::{
-    parse_core_option_apply, CoreFlavor, CoreMetadata, OptionDef, OptionMetadata, OptionOrigin,
-    RetroarchCore, ValueType, RETROARCH_CORE_SCHEMA_ID, SUPPORTED_DOCUMENT_VERSION,
+    option_key_has_dots, option_key_is_path_safe, parse_core_option_apply, CoreFlavor,
+    CoreMetadata, OptionDef, OptionMetadata, OptionOrigin, RetroarchCore, ValueType,
+    RETROARCH_CORE_SCHEMA_ID, SUPPORTED_DOCUMENT_VERSION,
 };
-use crate::json::Json;
+use crate::json::{self, Json};
 use crate::schema;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -68,21 +69,15 @@ fn as_object<'a>(
     what: &str,
     input: InputKind,
 ) -> Result<&'a BTreeMap<String, Json>, ProbeError> {
-    value
-        .as_object()
-        .ok_or_else(|| ProbeError::invalid(input, format!("{} must be an object", what)))
+    json::require_object(value, what).map_err(|message| ProbeError::invalid(input, message))
 }
 
 fn as_array<'a>(value: &'a Json, what: &str, input: InputKind) -> Result<&'a [Json], ProbeError> {
-    value
-        .as_array()
-        .ok_or_else(|| ProbeError::invalid(input, format!("{} must be an array", what)))
+    json::require_array(value, what).map_err(|message| ProbeError::invalid(input, message))
 }
 
 fn as_string<'a>(value: &'a Json, what: &str, input: InputKind) -> Result<&'a str, ProbeError> {
-    value
-        .as_str()
-        .ok_or_else(|| ProbeError::invalid(input, format!("{} must be a string", what)))
+    json::require_string(value, what).map_err(|message| ProbeError::invalid(input, message))
 }
 
 fn optional_nullable_string(
@@ -106,15 +101,8 @@ fn reject_unknown_fields(
     what: &str,
     input: InputKind,
 ) -> Result<(), ProbeError> {
-    for key in object.keys() {
-        if !allowed.contains(&key.as_str()) {
-            return Err(ProbeError::invalid(
-                input,
-                format!("{} has unknown field \"{}\"", what, key),
-            ));
-        }
-    }
-    Ok(())
+    json::reject_unknown_fields(object, allowed, what)
+        .map_err(|message| ProbeError::invalid(input, message))
 }
 
 fn validate_option_key(key: &str, context: &str, input: InputKind) -> Result<(), ProbeError> {
@@ -124,13 +112,13 @@ fn validate_option_key(key: &str, context: &str, input: InputKind) -> Result<(),
             format!("{} key must not be empty", context),
         ));
     }
-    if key.contains('.') {
+    if option_key_has_dots(key) {
         return Err(ProbeError::invalid(
             input,
             format!("{} key \"{}\" must not contain dots", context, key),
         ));
     }
-    if key.contains('/') || key.contains('\\') || key.contains('\0') {
+    if !option_key_is_path_safe(key) {
         return Err(ProbeError::invalid(
             input,
             format!("{} key \"{}\" must be a path-safe name", context, key),
@@ -744,4 +732,78 @@ pub fn merge_core(spec: &Json, probe: &Json) -> Result<Json, ProbeError> {
         )
     })?;
     Ok(document)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rejection(key: &str) -> String {
+        validate_option_key(key, "probe option", InputKind::Probe)
+            .expect_err("the key must be rejected")
+            .message()
+            .to_string()
+    }
+
+    #[test]
+    fn option_keys_pass_the_probe_rule_when_plain() {
+        for key in ["plain", "with-dash_and_underscore", "UPPER 9", "é"] {
+            assert_eq!(
+                validate_option_key(key, "probe option", InputKind::Probe),
+                Ok(())
+            );
+        }
+    }
+
+    #[test]
+    fn option_keys_are_rejected_with_the_rule_that_applies_first() {
+        assert_eq!(rejection(""), "probe option key must not be empty");
+        assert_eq!(
+            rejection("a.b"),
+            "probe option key \"a.b\" must not contain dots"
+        );
+        for key in ["a/b", "a\\b", "a\0b"] {
+            assert_eq!(
+                rejection(key),
+                format!("probe option key \"{}\" must be a path-safe name", key)
+            );
+        }
+        assert_eq!(
+            rejection("a.b/c"),
+            "probe option key \"a.b/c\" must not contain dots"
+        );
+    }
+
+    #[test]
+    fn rejections_carry_the_input_kind_and_the_invalid_document_code() {
+        let error = validate_option_key("a.b", "patch", InputKind::Spec).unwrap_err();
+
+        assert_eq!(error.code(), "invalid_document");
+        assert_eq!(error.input(), InputKind::Spec);
+        assert_eq!(error.message(), "patch key \"a.b\" must not contain dots");
+    }
+
+    #[test]
+    fn accessors_map_the_shared_message_into_a_probe_error() {
+        let string = Json::String("text".to_string());
+
+        let error = as_object(&string, "probe", InputKind::Probe).unwrap_err();
+        assert_eq!(error.message(), "probe must be an object");
+        let error = as_array(&string, "probe", InputKind::Spec).unwrap_err();
+        assert_eq!(error.message(), "probe must be an array");
+        assert_eq!(error.input(), InputKind::Spec);
+        let error = as_string(&Json::Null, "probe", InputKind::Probe).unwrap_err();
+        assert_eq!(error.message(), "probe must be a string");
+    }
+
+    #[test]
+    fn unknown_fields_map_into_a_probe_error() {
+        let mut object = BTreeMap::new();
+        object.insert("extra".to_string(), Json::Null);
+
+        let error =
+            reject_unknown_fields(&object, &["known"], "probe", InputKind::Probe).unwrap_err();
+
+        assert_eq!(error.message(), "probe has unknown field \"extra\"");
+    }
 }

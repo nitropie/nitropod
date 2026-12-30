@@ -3,65 +3,9 @@ import json
 import os
 import tempfile
 from pathlib import Path
-import subprocess
 import sys
 
-
-class Failure(Exception):
-    pass
-
-
-def fail(message):
-    raise Failure(message)
-
-
-def require(condition, message):
-    if not condition:
-        fail(message)
-
-
-def require_equal(actual, expected, label):
-    if actual != expected:
-        fail(
-            f"{label}: expected {json.dumps(expected, sort_keys=True)} "
-            f"got {json.dumps(actual, sort_keys=True)}"
-        )
-
-
-def load_json(path, label):
-    try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
-    except Exception as error:
-        fail(f"{label}: invalid JSON: {error}")
-
-
-def run_cli(cli, root, args, env, cwd, expect_code=0):
-    try:
-        result = subprocess.run(
-            [cli, "--root", str(root), *args],
-            capture_output=True,
-            text=True,
-            cwd=str(cwd),
-            env=env,
-            timeout=30,
-        )
-    except Exception as error:
-        fail(f"nitropod {' '.join(args)} failed to run: {error}")
-    if result.returncode != expect_code:
-        fail(
-            f"nitropod {' '.join(args)} exited {result.returncode}, expected {expect_code}; "
-            f"stdout={result.stdout!r} stderr={result.stderr!r}"
-        )
-    return result
-
-
-def success(cli, root, args, env, cwd, label):
-    result = run_cli(cli, root, args, env, cwd)
-    require(result.stderr == "", f"{label}: stderr is not empty: {result.stderr!r}")
-    try:
-        return json.loads(result.stdout)
-    except Exception as error:
-        fail(f"{label}: stdout is not JSON: {error}: {result.stdout!r}")
+from common import Failure, fail, load_json, require, require_equal, run_cli, success
 
 
 def row(document, path, label):
@@ -181,7 +125,7 @@ def main():
 
         presets_by_system = {}
         for system in systems:
-            document = success(
+            document, _ = success(
                 cli,
                 root,
                 ["presets", "--system", system],
@@ -218,7 +162,7 @@ def main():
         for system in systems:
             preset = presets_by_system[system]
             preset_file = preset_path(root, system, preset["uuid"])
-            validate = success(
+            validate, _ = success(
                 cli,
                 root,
                 ["validate", "--system", system, "--config", str(preset_file)],
@@ -239,7 +183,7 @@ def main():
                 f"validate result {system}",
             )
 
-        retroarch_options = success(
+        retroarch_options, _ = success(
             cli,
             root,
             [
@@ -279,7 +223,7 @@ def main():
         require_equal(core_option_row["value"], "enabled", "alias retroarch core option value")
         require_equal(core_option_row["explicit"], True, "alias retroarch core option explicit")
 
-        generic_options = success(
+        generic_options, _ = success(
             cli,
             root,
             [
@@ -311,7 +255,7 @@ def main():
             ("alias-quake2", "alias-quake2"),
             ("alias-quake3", "alias-quake3"),
         ]:
-            standalone_options = success(
+            standalone_options, _ = success(
                 cli,
                 root,
                 ["options", "--system", system],

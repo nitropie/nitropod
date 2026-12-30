@@ -5,6 +5,7 @@
   probe ? pkgs.callPackage ../probe.nix { },
 }:
 let
+  scripts = import ./scripts.nix { inherit pkgs; };
   nitropodLib = mkLib {
     inherit pkgs nitropod probe;
   };
@@ -357,7 +358,7 @@ builtins.deepSeq aliasRefAssertion (
       }
       ''
         set -euo pipefail
-        python3 ${./alias_ref.py} ${nitropod}/bin/nitropod ${aliasRoot} "$out"
+        PYTHONPATH=${scripts} python3 ${scripts}/alias_ref.py ${nitropod}/bin/nitropod ${aliasRoot} "$out"
       ''
   )
 )

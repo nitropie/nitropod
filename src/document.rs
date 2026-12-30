@@ -1,6 +1,6 @@
 //! Nitropod catalog, template, system, preset and presentation documents.
 
-use crate::json::Json;
+use crate::json::{self, Json};
 use crate::schema;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -293,9 +293,7 @@ pub(crate) fn object_value<'a>(
     schema_id: &str,
     location: &str,
 ) -> Result<&'a BTreeMap<String, Json>, DocumentError> {
-    value
-        .as_object()
-        .ok_or_else(|| invalid(location, schema_id, format!("{} must be an object", what)))
+    json::require_object(value, what).map_err(|message| invalid(location, schema_id, message))
 }
 
 fn array_value<'a>(
@@ -304,9 +302,7 @@ fn array_value<'a>(
     schema_id: &str,
     location: &str,
 ) -> Result<&'a [Json], DocumentError> {
-    value
-        .as_array()
-        .ok_or_else(|| invalid(location, schema_id, format!("{} must be an array", what)))
+    json::require_array(value, what).map_err(|message| invalid(location, schema_id, message))
 }
 
 fn string_value<'a>(
@@ -315,9 +311,7 @@ fn string_value<'a>(
     schema_id: &str,
     location: &str,
 ) -> Result<&'a str, DocumentError> {
-    value
-        .as_str()
-        .ok_or_else(|| invalid(location, schema_id, format!("{} must be a string", what)))
+    json::require_string(value, what).map_err(|message| invalid(location, schema_id, message))
 }
 
 pub(crate) fn string_field<'a>(
@@ -347,6 +341,19 @@ pub(crate) fn optional_string_field(
             format!("field \"{}\" must be a string", key),
         )),
     }
+}
+
+/// Dots separate the segments of an option path, so no option key contains one. Every option key
+/// is checked with this rule, whether it is read from a document or generated from probe output.
+pub(crate) fn option_key_has_dots(key: &str) -> bool {
+    key.contains('.')
+}
+
+/// The stricter rule for keys that probe output and probe specs introduce: such a key also becomes
+/// a name in generated paths and so may not carry a path separator or NUL. Option keys read from
+/// a catalog document are not held to this rule, which keeps existing documents valid.
+pub(crate) fn option_key_is_path_safe(key: &str) -> bool {
+    !key.contains(['/', '\\', '\0'])
 }
 
 pub(crate) fn validate_config_key_text(key: &str) -> Result<(), String> {
@@ -765,7 +772,7 @@ fn parse_option_def(
 ) -> Result<OptionDef, DocumentError> {
     let object = object_value(value, "option definition", schema_id, location)?;
     let key = string_field(object, "key", schema_id, location)?.to_string();
-    if key.contains('.') {
+    if option_key_has_dots(&key) {
         return Err(invalid(
             location,
             schema_id,
@@ -2500,5 +2507,51 @@ impl Presentation {
             rows,
             errors,
         })
+    }
+}
+
+#[cfg(test)]
+mod key_rule_tests {
+    use super::*;
+
+    #[test]
+    fn document_option_keys_are_only_checked_for_dots() {
+        assert!(option_key_has_dots("a.b"));
+        assert!(option_key_has_dots("."));
+        for key in ["", "plain", "a/b", "a\\b", "a\0b"] {
+            assert!(!option_key_has_dots(key), "{:?}", key);
+        }
+    }
+
+    #[test]
+    fn the_path_safe_rule_rejects_separators_and_nul_but_not_dots_or_emptiness() {
+        for key in ["a/b", "/", "a\\b", "\\", "a\0b", "\0"] {
+            assert!(!option_key_is_path_safe(key), "{:?}", key);
+        }
+        for key in ["", "plain", "a.b", "with space"] {
+            assert!(option_key_is_path_safe(key), "{:?}", key);
+        }
+    }
+
+    #[test]
+    fn accessors_report_the_shared_message_at_the_document_location() {
+        let value = Json::Null;
+
+        for (error, expected) in [
+            (
+                object_value(&value, "entry", "schema", "location").unwrap_err(),
+                "entry must be an object",
+            ),
+            (
+                array_value(&value, "entry", "schema", "location").unwrap_err(),
+                "entry must be an array",
+            ),
+            (
+                string_value(&value, "entry", "schema", "location").unwrap_err(),
+                "entry must be a string",
+            ),
+        ] {
+            assert_eq!(error, invalid("location", "schema", expected));
+        }
     }
 }
