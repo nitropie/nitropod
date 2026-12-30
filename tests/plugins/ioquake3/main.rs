@@ -34,29 +34,7 @@ fn setup_ioquake3_root(scratch: &TempRoot, options_override: Option<Json>) -> (P
     let exe = scratch.path().join("bin/ioquake3");
     write_stub(&exe);
 
-    let exe_doc = parse(&format!(
-        r#"{{
-          "schema": "nitropod.generic.executable",
-          "version": 1,
-          "name": "ioquake3",
-          "release": "1.0",
-          "metadata": {{"displayName": "ioquake3"}},
-          "exec": "{}"
-        }}"#,
-        exe.to_string_lossy()
-    ))
-    .expect("exe doc");
-    scratch.write_json("catalog/generic/executables/ioquake3-1.0.json", &exe_doc);
-
-    let aliases = parse(
-        r#"{
-          "schema": "nitropod.aliases",
-          "version": 1,
-          "executables": {"ioquake3": {"latest": "1.0"}}
-        }"#,
-    )
-    .expect("aliases json");
-    scratch.write_json("catalog/generic/aliases.json", &aliases);
+    scratch.write_executable_catalog(&[("ioquake3", &exe)]);
 
     let options = options_override.unwrap_or_else(|| {
         parse(

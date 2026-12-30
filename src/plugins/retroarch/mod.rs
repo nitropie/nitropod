@@ -63,6 +63,11 @@ pub(crate) const PATH_RULES: [PathRule; 4] = [
     },
 ];
 
+pub(crate) const SELECTION_REFS: [(&str, RefKind); 2] = [
+    ("distribution", RefKind::Distribution),
+    ("core", RefKind::Core),
+];
+
 pub(crate) const CATALOG_KINDS: [CatalogKind; 2] = [
     CatalogKind {
         kind: RefKind::Distribution,

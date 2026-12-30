@@ -17,8 +17,6 @@ pub(crate) use path::{PathGrammar, PathRule, CORE_PATH_RULES};
 pub const ALIASES_SCHEMA_ID: &str = "nitropod.aliases";
 pub const SYSTEM_FILES_SCHEMA_ID: &str = "nitropod.system-files";
 pub const TOOL_SCHEMA_ID: &str = "nitropod.tool";
-pub const GENERIC_EXECUTABLE_SCHEMA_ID: &str = "nitropod.generic.executable";
-pub const GENERIC_TEMPLATE_SCHEMA_ID: &str = "nitropod.generic.template";
 pub const SYSTEM_SCHEMA_ID: &str = "nitropod.system";
 pub const PRESET_SCHEMA_ID: &str = "nitropod.preset";
 pub const PRESENTATION_SCHEMA_ID: &str = "nitropod.presentation";
@@ -516,18 +514,16 @@ fn parse_option_metadata(
     })
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SetKeyTarget {
-    Retroarch,
-    Core,
-}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SetKeyTarget(String);
 
 impl SetKeyTarget {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            SetKeyTarget::Retroarch => "retroarch",
-            SetKeyTarget::Core => "core",
-        }
+    pub fn new(name: impl Into<String>) -> Self {
+        SetKeyTarget(name.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
     }
 }
 
@@ -618,17 +614,7 @@ fn parse_action(value: &Json, schema_id: &str, location: &str) -> Result<Action,
             template: string_field(object, "template", schema_id, location)?.to_string(),
         }),
         "setKey" => {
-            let target = match string_field(object, "target", schema_id, location)? {
-                "retroarch" => SetKeyTarget::Retroarch,
-                "core" => SetKeyTarget::Core,
-                other => {
-                    return Err(invalid(
-                        location,
-                        schema_id,
-                        format!("unknown setKey target \"{}\"", other),
-                    ))
-                }
-            };
+            let target = SetKeyTarget::new(string_field(object, "target", schema_id, location)?);
             Ok(Action::SetKey {
                 target,
                 key: string_field(object, "key", schema_id, location)?.to_string(),
@@ -990,45 +976,6 @@ impl Tool {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ExecutableMetadata {
-    pub display_name: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GenericExecutable {
-    pub name: String,
-    pub release: String,
-    pub metadata: ExecutableMetadata,
-    pub exec: String,
-}
-
-impl GenericExecutable {
-    pub fn from_json(value: &Json) -> Result<Self, DocumentError> {
-        Self::parse_at(value, "<json>")
-    }
-
-    pub(crate) fn parse_at(value: &Json, location: &str) -> Result<Self, DocumentError> {
-        let kind = DocumentKind::GenericExecutable;
-        let schema_id = kind.schema_id();
-        check_document_header(value, kind, location)?;
-        let object = object_value(value, "document", schema_id, location)?;
-        let metadata_value = object
-            .get("metadata")
-            .ok_or_else(|| invalid(location, schema_id, "missing field \"metadata\""))?;
-        let metadata_object = object_value(metadata_value, "metadata", schema_id, location)?;
-        Ok(GenericExecutable {
-            name: string_field(object, "name", schema_id, location)?.to_string(),
-            release: string_field(object, "release", schema_id, location)?.to_string(),
-            metadata: ExecutableMetadata {
-                display_name: string_field(metadata_object, "displayName", schema_id, location)?
-                    .to_string(),
-            },
-            exec: string_field(object, "exec", schema_id, location)?.to_string(),
-        })
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChoiceSet {
     pub choices: Vec<CatalogRef>,
     pub default: CatalogRef,
@@ -1327,16 +1274,6 @@ pub struct TemplateOption {
     pub apply: Option<BTreeMap<String, Vec<Action>>>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GenericTemplate {
-    pub id: String,
-    pub system: String,
-    pub executable: ChoiceSet,
-    pub args: Vec<String>,
-    pub options: BTreeMap<String, TemplateOption>,
-    pub rules: Vec<Rule>,
-}
-
 pub(crate) fn parse_template_options(
     options_value: &Json,
     schema_id: &str,
@@ -1413,52 +1350,6 @@ pub(crate) fn parse_template_options(
         );
     }
     Ok(options)
-}
-
-impl GenericTemplate {
-    pub(crate) fn parse_at(
-        value: &Json,
-        location: &str,
-        grammar: &PathGrammar,
-    ) -> Result<Self, DocumentError> {
-        let kind = DocumentKind::GenericTemplate;
-        let schema_id = kind.schema_id();
-        check_document_header(value, kind, location)?;
-        let object = object_value(value, "document", schema_id, location)?;
-        let id = string_field(object, "id", schema_id, location)?.to_string();
-        if id.contains('@') {
-            return Err(invalid(
-                location,
-                schema_id,
-                format!("template id \"{}\" must not contain @", id),
-            ));
-        }
-        let system = string_field(object, "system", schema_id, location)?.to_string();
-        let executable_value = object
-            .get("executable")
-            .ok_or_else(|| invalid(location, schema_id, "missing field \"executable\""))?;
-        let executable = parse_choice_set(executable_value, schema_id, location)?;
-        let args_value = object
-            .get("args")
-            .ok_or_else(|| invalid(location, schema_id, "missing field \"args\""))?;
-        let args = string_array(args_value, "args", schema_id, location)?;
-        let options_value = object
-            .get("options")
-            .ok_or_else(|| invalid(location, schema_id, "missing field \"options\""))?;
-        let options = parse_template_options(options_value, schema_id, location)?;
-        let rules_value = object
-            .get("rules")
-            .ok_or_else(|| invalid(location, schema_id, "missing field \"rules\""))?;
-        let rules = parse_rules(rules_value, schema_id, location, grammar)?;
-        Ok(GenericTemplate {
-            id,
-            system,
-            executable,
-            args,
-            options,
-            rules,
-        })
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -5,7 +5,7 @@ use super::cores::{
     RetroarchSpecializationRegistry,
 };
 use super::{RetroarchCore, RetroarchDistribution, RetroarchTemplate};
-use crate::document::{Action, OptionDef, SelectionValue, SetKeyTarget};
+use crate::document::{Action, OptionDef, SelectionValue};
 use crate::game::{confined_path, load_game_manifest, GameManifest};
 use crate::json::Json;
 use crate::plugin::{
@@ -17,6 +17,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::config_layout::set_config_key;
+
+const SET_KEY_TARGET_RETROARCH: &str = "retroarch";
+const SET_KEY_TARGET_CORE: &str = "core";
 
 const RETROARCH_GAME_CONFIG_ALLOWLIST: [&str; 4] = [
     "sort_savefiles_enable",
@@ -489,11 +492,17 @@ fn apply_action(
                 mode: Some(0o644),
             });
         }
-        Action::SetKey { target, key, value } => match target {
-            SetKeyTarget::Retroarch => {
+        Action::SetKey { target, key, value } => match target.as_str() {
+            SET_KEY_TARGET_RETROARCH => {
                 set_config_key(retroarch_config, key, value, post_include_keys)?
             }
-            SetKeyTarget::Core => set_config_key(core_options_config, key, value, None)?,
+            SET_KEY_TARGET_CORE => set_config_key(core_options_config, key, value, None)?,
+            other => {
+                return Err(HandlerError::config(format!(
+                    "unknown setKey target \"{}\"",
+                    other
+                )))
+            }
         },
         Action::WrapWith { tool } => {
             return Err(HandlerError::config(format!(

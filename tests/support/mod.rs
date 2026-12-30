@@ -5,6 +5,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[allow(dead_code)]
+pub const TOOL_ALIASES_FIXTURE: &str = "catalog/retroarch/aliases.json";
+
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Default)]

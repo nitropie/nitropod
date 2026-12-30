@@ -18,6 +18,10 @@ name = "retroarch"
 path = "tests/plugins/retroarch/main.rs"
 
 [[test]]
+name = "generic"
+path = "tests/plugins/generic/main.rs"
+
+[[test]]
 name = "ioquake3"
 path = "tests/plugins/ioquake3/main.rs"
 

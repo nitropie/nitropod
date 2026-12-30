@@ -1,18 +1,14 @@
 //! Loader and reference resolver for a nitropod root directory.
 
 use crate::document::{
-    self, Action, Aliases, CatalogRef, DocumentError, DocumentKind, GenericExecutable,
-    GenericTemplate, IdKind, PathGrammar, Presentation, Preset, RefKind, Rule, RuleConsequence,
-    SelectionPath, SelectionValue, SystemFile, SystemIndex, Tool, GENERIC_TEMPLATE_SCHEMA_ID,
+    self, Aliases, CatalogRef, DocumentError, DocumentKind, IdKind, PathGrammar, Presentation,
+    Preset, RefKind, SelectionPath, SelectionValue, SystemFile, SystemIndex, Tool,
     PRESET_SCHEMA_ID, SYSTEM_SCHEMA_ID,
 };
-use crate::ioquake3::{Ioquake3Template, IOQUAKE3_TEMPLATE_SCHEMA_ID};
 use crate::json::{self, Json};
-use crate::plugin::CatalogView;
+use crate::plugin::{CatalogView, ResolvedExecutable};
 use crate::plugins;
-use crate::plugins::retroarch::{RetroarchCore, RetroarchDistribution, RetroarchTemplate};
 use crate::plugins::{PluginLocations, PluginParsed, PluginStores};
-use crate::yquake2::{Yquake2Template, YQUAKE2_TEMPLATE_SCHEMA_ID};
 
 use std::any::Any;
 use std::collections::BTreeMap;
@@ -22,104 +18,18 @@ use std::path::{Path, PathBuf};
 const ROOT_DIRECTORIES: [&str; 5] = ["catalog", "templates", "systems", "presets", "presentation"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum StandaloneTemplate {
-    Yquake2(Yquake2Template),
-    Ioquake3(Ioquake3Template),
-}
-
-impl StandaloneTemplate {
-    fn id(&self) -> &str {
-        match self {
-            StandaloneTemplate::Yquake2(template) => &template.id,
-            StandaloneTemplate::Ioquake3(template) => &template.id,
-        }
-    }
-
-    fn as_template_ref(&self) -> TemplateRef<'_> {
-        match self {
-            StandaloneTemplate::Yquake2(template) => TemplateRef::Yquake2(template),
-            StandaloneTemplate::Ioquake3(template) => TemplateRef::Ioquake3(template),
-        }
-    }
-
-    fn parse_if_standalone(
-        schema_id: &str,
-        value: &Json,
-        location: &str,
-        grammar: &PathGrammar,
-    ) -> Result<Option<Self>, DocumentError> {
-        match schema_id {
-            YQUAKE2_TEMPLATE_SCHEMA_ID => Yquake2Template::parse_at(value, location, grammar)
-                .map(StandaloneTemplate::Yquake2)
-                .map(Some),
-            IOQUAKE3_TEMPLATE_SCHEMA_ID => Ioquake3Template::parse_at(value, location, grammar)
-                .map(StandaloneTemplate::Ioquake3)
-                .map(Some),
-            _ => Ok(None),
-        }
-    }
-
-    fn executable_refs(&self) -> Vec<&CatalogRef> {
-        match self {
-            StandaloneTemplate::Yquake2(template) => template.executables.values().collect(),
-            StandaloneTemplate::Ioquake3(template) => vec![&template.executable],
-        }
-    }
-
-    fn rules(&self) -> &[Rule] {
-        match self {
-            StandaloneTemplate::Yquake2(template) => &template.rules,
-            StandaloneTemplate::Ioquake3(template) => &template.rules,
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Root {
     pub plugins: PluginStores,
     pub aliases: Aliases,
     pub system_files: BTreeMap<String, SystemFile>,
     pub tools: BTreeMap<(String, String), Tool>,
-    pub executables: BTreeMap<(String, String), GenericExecutable>,
-    pub generic_templates: BTreeMap<String, GenericTemplate>,
-    pub standalone_templates: BTreeMap<String, StandaloneTemplate>,
     pub systems: BTreeMap<String, SystemIndex>,
     pub presets: BTreeMap<String, Preset>,
     pub presentations: BTreeMap<String, Presentation>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TemplateRef<'a> {
-    Retroarch(&'a RetroarchTemplate),
-    Generic(&'a GenericTemplate),
-    Yquake2(&'a Yquake2Template),
-    Ioquake3(&'a Ioquake3Template),
-}
-
-impl<'a> TemplateRef<'a> {
-    pub fn id(self) -> &'a str {
-        match self {
-            TemplateRef::Retroarch(template) => &template.id,
-            TemplateRef::Generic(template) => &template.id,
-            TemplateRef::Yquake2(template) => &template.id,
-            TemplateRef::Ioquake3(template) => &template.id,
-        }
-    }
-
-    pub fn system(self) -> &'a str {
-        match self {
-            TemplateRef::Retroarch(template) => &template.system,
-            TemplateRef::Generic(template) => &template.system,
-            TemplateRef::Yquake2(template) => &template.system,
-            TemplateRef::Ioquake3(template) => &template.system,
-        }
-    }
-}
-
 struct SourceLocations {
     plugins: PluginLocations,
-    generic_templates: BTreeMap<String, String>,
-    standalone_templates: BTreeMap<String, String>,
     systems: BTreeMap<String, String>,
     presets: BTreeMap<String, String>,
     presentations: BTreeMap<String, String>,
@@ -130,9 +40,6 @@ struct ParsedDocuments {
     plugins: PluginParsed,
     system_files: Vec<(String, SystemFile)>,
     tools: Vec<(String, Tool)>,
-    executables: Vec<(String, GenericExecutable)>,
-    generic_templates: Vec<(String, GenericTemplate)>,
-    standalone_templates: Vec<(String, StandaloneTemplate)>,
     systems: Vec<(String, SystemIndex)>,
     presets: Vec<(String, Preset)>,
     presentations: Vec<(String, Presentation)>,
@@ -263,18 +170,11 @@ fn parse_root_document(
             })
         }
     };
-    if let Some(document) =
-        StandaloneTemplate::parse_if_standalone(&schema_id, value, relative, grammar)?
+    if parsed
+        .plugins
+        .parse_schema(&schema_id, value, relative, grammar, seen)?
     {
-        let id = document.id().to_string();
-        return push_document(
-            &mut parsed.standalone_templates,
-            seen.entry("template").or_default(),
-            relative.to_string(),
-            id,
-            document,
-            IdKind::Template,
-        );
+        return Ok(());
     }
     let Some(kind) = DocumentKind::from_schema_id(&schema_id) else {
         return Err(DocumentError::UnknownSchemaId {
@@ -341,30 +241,6 @@ fn parse_root_document(
                 IdKind::Tool,
             )
         }
-        DocumentKind::GenericExecutable => {
-            let document = GenericExecutable::parse_at(value, &location)?;
-            let id = format!("{}@{}", document.name, document.release);
-            push_document(
-                &mut parsed.executables,
-                seen.entry("executable").or_default(),
-                location,
-                id,
-                document,
-                IdKind::Executable,
-            )
-        }
-        DocumentKind::GenericTemplate => {
-            let document = GenericTemplate::parse_at(value, &location, grammar)?;
-            let id = document.id.clone();
-            push_document(
-                &mut parsed.generic_templates,
-                seen.entry("template").or_default(),
-                location,
-                id,
-                document,
-                IdKind::Template,
-            )
-        }
         DocumentKind::System => {
             let document = SystemIndex::parse_at(value, &location)?;
             let id = document.system.clone();
@@ -426,9 +302,6 @@ impl Root {
             plugins: PluginParsed::default(),
             system_files: Vec::new(),
             tools: Vec::new(),
-            executables: Vec::new(),
-            generic_templates: Vec::new(),
-            standalone_templates: Vec::new(),
             systems: Vec::new(),
             presets: Vec::new(),
             presentations: Vec::new(),
@@ -453,16 +326,6 @@ impl Root {
         let (plugin_stores, plugin_locations) = parsed.plugins.finish();
         let locations = SourceLocations {
             plugins: plugin_locations,
-            generic_templates: parsed
-                .generic_templates
-                .iter()
-                .map(|(location, document)| (document.id.clone(), location.clone()))
-                .collect(),
-            standalone_templates: parsed
-                .standalone_templates
-                .iter()
-                .map(|(location, document)| (document.id().to_string(), location.clone()))
-                .collect(),
             systems: parsed
                 .systems
                 .iter()
@@ -494,24 +357,6 @@ impl Root {
                 (key, document)
             })
             .collect();
-        let executables = parsed
-            .executables
-            .into_iter()
-            .map(|(_, document)| {
-                let key = (document.name.clone(), document.release.clone());
-                (key, document)
-            })
-            .collect();
-        let generic_templates = parsed
-            .generic_templates
-            .into_iter()
-            .map(|(_, document)| (document.id.clone(), document))
-            .collect();
-        let standalone_templates = parsed
-            .standalone_templates
-            .into_iter()
-            .map(|(_, document)| (document.id().to_string(), document))
-            .collect();
         let systems = parsed
             .systems
             .into_iter()
@@ -533,9 +378,6 @@ impl Root {
             aliases: parsed.merged_aliases,
             system_files,
             tools,
-            executables,
-            generic_templates,
-            standalone_templates,
             systems,
             presets,
             presentations,
@@ -593,13 +435,12 @@ impl Root {
     fn catalog_contains(&self, kind: RefKind, name: &str, release: &str) -> bool {
         let key = (name.to_string(), release.to_string());
         match kind {
-            RefKind::Executable => self.executables.contains_key(&key),
             RefKind::Tool => self.tools.contains_key(&key),
             _ => self.plugins.entry(kind, name, release).is_some(),
         }
     }
 
-    fn resolve_name_at(
+    pub(crate) fn resolve_name_at(
         &self,
         kind: RefKind,
         name: &str,
@@ -628,13 +469,6 @@ impl Root {
             .map(|_| ())
     }
 
-    /// Requires-tool references are soft: syntax is checked during parsing,
-    /// while tool presence is resolved during evaluation.
-    fn validate_rules(&self, rules: &[Rule], location: &str) -> Result<(), DocumentError> {
-        let _ = (rules, location);
-        Ok(())
-    }
-
     fn validate_loaded(&self, locations: &SourceLocations) -> Result<(), DocumentError> {
         self.validate_aliases(locations)?;
         plugins::validate_stores(
@@ -643,8 +477,6 @@ impl Root {
             &plugins::path_grammar(),
             &locations.plugins,
         )?;
-        self.validate_generic_templates(locations)?;
-        self.validate_standalone_templates(locations)?;
         self.validate_presets(locations)?;
         self.validate_systems(locations)?;
         self.validate_presentations(locations)?;
@@ -676,72 +508,6 @@ impl Root {
         Ok(())
     }
 
-    fn validate_generic_templates(&self, locations: &SourceLocations) -> Result<(), DocumentError> {
-        for (id, template) in &self.generic_templates {
-            let location = locations
-                .generic_templates
-                .get(id)
-                .cloned()
-                .unwrap_or_default();
-            for choice in &template.executable.choices {
-                self.require_catalog_ref(RefKind::Executable, choice, &location)?;
-            }
-            self.require_catalog_ref(RefKind::Executable, &template.executable.default, &location)?;
-            self.validate_rules(&template.rules, &location)?;
-            for (name, option) in &template.options {
-                let Some(apply) = &option.apply else {
-                    continue;
-                };
-                for (value, actions) in apply {
-                    for action in actions {
-                        let Action::WrapWith { tool } = action else {
-                            continue;
-                        };
-                        let path = format!("options.{}", name);
-                        let covered = template.rules.iter().any(|rule| {
-                            rule.when.is_empty()
-                                && rule.trigger.path.as_str() == path.as_str()
-                                && rule.trigger.equals.as_str() == value.as_str()
-                                && matches!(
-                                    &rule.consequence,
-                                    RuleConsequence::RequiresTool(rule_tool) if rule_tool == tool
-                                )
-                        });
-                        if !covered {
-                            return Err(DocumentError::InvalidDocument {
-                                location: location.clone(),
-                                schema: GENERIC_TEMPLATE_SCHEMA_ID.to_string(),
-                                message: format!(
-                                    "wrapWith tool \"{}\" on option \"{}\" value \"{}\" needs an unconditional matching requires-tool rule",
-                                    tool, path, value
-                                ),
-                            });
-                        }
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn validate_standalone_templates(
-        &self,
-        locations: &SourceLocations,
-    ) -> Result<(), DocumentError> {
-        for (id, template) in &self.standalone_templates {
-            let location = locations
-                .standalone_templates
-                .get(id)
-                .cloned()
-                .unwrap_or_default();
-            for exe_ref in template.executable_refs() {
-                self.require_catalog_ref(RefKind::Executable, exe_ref, &location)?;
-            }
-            self.validate_rules(template.rules(), &location)?;
-        }
-        Ok(())
-    }
-
     fn validate_presets(&self, locations: &SourceLocations) -> Result<(), DocumentError> {
         let grammar = plugins::path_grammar();
         for (uuid, preset) in &self.presets {
@@ -762,7 +528,9 @@ impl Root {
                     }
                 })?;
                 match (parsed.head(), value) {
-                    ("distribution", SelectionValue::Value(text)) => {
+                    (head, SelectionValue::Value(text))
+                        if plugins::selection_ref_kind(head).is_some() =>
+                    {
                         let reference = CatalogRef::parse(text).map_err(|error| {
                             DocumentError::InvalidDocument {
                                 location: location.clone(),
@@ -770,27 +538,9 @@ impl Root {
                                 message: error,
                             }
                         })?;
-                        self.require_catalog_ref(RefKind::Distribution, &reference, &location)?;
-                    }
-                    ("core", SelectionValue::Value(text)) => {
-                        let reference = CatalogRef::parse(text).map_err(|error| {
-                            DocumentError::InvalidDocument {
-                                location: location.clone(),
-                                schema: PRESET_SCHEMA_ID.to_string(),
-                                message: error,
-                            }
-                        })?;
-                        self.require_catalog_ref(RefKind::Core, &reference, &location)?;
-                    }
-                    ("executable", SelectionValue::Value(text)) => {
-                        let reference = CatalogRef::parse(text).map_err(|error| {
-                            DocumentError::InvalidDocument {
-                                location: location.clone(),
-                                schema: PRESET_SCHEMA_ID.to_string(),
-                                message: error,
-                            }
-                        })?;
-                        self.require_catalog_ref(RefKind::Executable, &reference, &location)?;
+                        if let Some(kind) = plugins::selection_ref_kind(head) {
+                            self.require_catalog_ref(kind, &reference, &location)?;
+                        }
                     }
                     (_, SelectionValue::Value(id)) if parsed.is_system_file() => {
                         if !self.system_files.contains_key(id) {
@@ -910,90 +660,19 @@ impl Root {
         self.system_files.get(id)
     }
 
-    pub fn template(&self, id: &str) -> Option<TemplateRef<'_>> {
-        if let Some(template) = self.plugins.retroarch.templates.get(id) {
-            Some(TemplateRef::Retroarch(template))
-        } else if let Some(template) = self.generic_templates.get(id) {
-            Some(TemplateRef::Generic(template))
-        } else {
-            self.standalone_templates
-                .get(id)
-                .map(StandaloneTemplate::as_template_ref)
-        }
-    }
-
-    fn parse_request_ref(reference: &str, kind: RefKind) -> Result<CatalogRef, DocumentError> {
+    pub(crate) fn parse_request_ref(
+        reference: &str,
+        kind: RefKind,
+    ) -> Result<CatalogRef, DocumentError> {
         let schema = plugins::catalog_kinds()
             .iter()
             .find(|declared| declared.kind == kind)
-            .map_or(GENERIC_TEMPLATE_SCHEMA_ID, |declared| declared.schema_id);
+            .map_or("<unknown>", |declared| declared.schema_id);
         CatalogRef::parse(reference).map_err(|message| DocumentError::InvalidDocument {
             location: "<resolve>".to_string(),
             schema: schema.to_string(),
             message,
         })
-    }
-
-    pub fn resolve_distribution(
-        &self,
-        reference: &str,
-    ) -> Result<&RetroarchDistribution, DocumentError> {
-        let parsed = Self::parse_request_ref(reference, RefKind::Distribution)?;
-        let release = self.resolve_name_at(
-            RefKind::Distribution,
-            &parsed.name,
-            &parsed.version,
-            "<resolve>",
-        )?;
-        self.plugins
-            .retroarch
-            .distributions
-            .get(&(parsed.name, release))
-            .ok_or_else(|| DocumentError::UnknownRef {
-                location: "<resolve>".to_string(),
-                kind: RefKind::Distribution,
-                reference: reference.to_string(),
-            })
-    }
-
-    fn resolve_core_ref_at(
-        &self,
-        reference: &CatalogRef,
-        location: &str,
-    ) -> Result<&RetroarchCore, DocumentError> {
-        let release =
-            self.resolve_name_at(RefKind::Core, &reference.name, &reference.version, location)?;
-        self.plugins
-            .retroarch
-            .cores
-            .get(&(reference.name.clone(), release))
-            .ok_or_else(|| DocumentError::UnknownRef {
-                location: location.to_string(),
-                kind: RefKind::Core,
-                reference: reference.to_string(),
-            })
-    }
-
-    pub fn resolve_core(&self, reference: &str) -> Result<&RetroarchCore, DocumentError> {
-        let parsed = Self::parse_request_ref(reference, RefKind::Core)?;
-        self.resolve_core_ref_at(&parsed, "<resolve>")
-    }
-
-    pub fn resolve_executable(&self, reference: &str) -> Result<&GenericExecutable, DocumentError> {
-        let parsed = Self::parse_request_ref(reference, RefKind::Executable)?;
-        let release = self.resolve_name_at(
-            RefKind::Executable,
-            &parsed.name,
-            &parsed.version,
-            "<resolve>",
-        )?;
-        self.executables
-            .get(&(parsed.name, release))
-            .ok_or_else(|| DocumentError::UnknownRef {
-                location: "<resolve>".to_string(),
-                kind: RefKind::Executable,
-                reference: reference.to_string(),
-            })
     }
 
     pub fn resolve_tool(&self, reference: &str) -> Result<&Tool, DocumentError> {
@@ -1018,10 +697,6 @@ impl CatalogView for Root {
     fn catalog_entry(&self, kind: RefKind, name: &str, release: &str) -> Option<&dyn Any> {
         let key = (name.to_string(), release.to_string());
         match kind {
-            RefKind::Executable => self
-                .executables
-                .get(&key)
-                .map(|document| document as &dyn Any),
             RefKind::Tool => self.tools.get(&key).map(|document| document as &dyn Any),
             _ => self.plugins.entry(kind, name, release),
         }
@@ -1029,24 +704,15 @@ impl CatalogView for Root {
 
     fn catalog_document(&self, kind: RefKind, reference: &str) -> Result<&dyn Any, DocumentError> {
         match kind {
-            RefKind::Distribution => self
-                .resolve_distribution(reference)
-                .map(|document| document as &dyn Any),
-            RefKind::Core => self
-                .resolve_core(reference)
-                .map(|document| document as &dyn Any),
-            RefKind::Executable => self
-                .resolve_executable(reference)
-                .map(|document| document as &dyn Any),
             RefKind::Tool => self
                 .resolve_tool(reference)
                 .map(|document| document as &dyn Any),
-            _ => Err(DocumentError::UnknownRef {
-                location: "<resolve>".to_string(),
-                kind,
-                reference: reference.to_string(),
-            }),
+            _ => plugins::catalog_document(self, kind, reference),
         }
+    }
+
+    fn executable(&self, reference: &str) -> Result<ResolvedExecutable, DocumentError> {
+        plugins::resolve_executable(self, reference)
     }
 
     fn resolve_release(

@@ -2,9 +2,9 @@
 
 use crate::document::{
     CatalogRef, DocumentError, OptionDef, PathGrammar, Preset, RefKind, SelectionPath,
-    SelectionValue,
+    SelectionValue, TemplateOption,
 };
-use crate::plugin::{Fix, Problem, ProblemKind, ResolvedSelection};
+use crate::plugin::{CatalogView, Fix, Problem, ProblemKind, ResolvedSelection};
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -232,4 +232,63 @@ pub(crate) fn unknown_selection_problems(
             paths: Vec::new(),
         })
         .collect()
+}
+
+pub(crate) fn analyze_template_options(
+    grammar: &PathGrammar,
+    preset: &Preset,
+    options: &BTreeMap<String, TemplateOption>,
+    values: &mut BTreeMap<String, SelectionValue>,
+    selectable: &mut BTreeSet<String>,
+    problems: &mut Vec<Problem>,
+) {
+    for (name, option) in options {
+        let path = format!("options.{}", name);
+        selectable.insert(path.clone());
+        let (value, problem) = process_option_value(
+            &path,
+            option.value_type.values(),
+            &option.default,
+            preset.selection.get(&path),
+        );
+        if let Some(problem) = problem {
+            problems.push(problem);
+        }
+        values.insert(path, value);
+    }
+    problems.extend(unknown_selection_problems(
+        grammar,
+        preset,
+        selectable,
+        &BTreeSet::new(),
+        None,
+    ));
+}
+
+pub(crate) fn resolve_executable_selection(
+    view: &dyn CatalogView,
+    reference: &str,
+) -> Result<ResolvedSelection, DocumentError> {
+    let executable = view.executable(reference)?;
+    Ok(ResolvedSelection {
+        reference: reference.to_string(),
+        name: executable.name,
+        release: executable.release,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn analyze_standalone_template(
+    view: &dyn CatalogView,
+    grammar: &PathGrammar,
+    preset: &Preset,
+    default_ref: &CatalogRef,
+    options: &BTreeMap<String, TemplateOption>,
+    values: &mut BTreeMap<String, SelectionValue>,
+    selectable: &mut BTreeSet<String>,
+    problems: &mut Vec<Problem>,
+) -> Result<ResolvedSelection, AnalysisError> {
+    let executable = resolve_executable_selection(view, &default_ref.to_string())?;
+    analyze_template_options(grammar, preset, options, values, selectable, problems);
+    Ok(executable)
 }

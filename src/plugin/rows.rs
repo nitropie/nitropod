@@ -1,8 +1,10 @@
 //! Option row types that engine plugins fill and the options document renders.
 
-use crate::document::{OptionDef, SelectionValue};
+use crate::document::{OptionDef, SelectionValue, TemplateOption};
 use crate::json::Json;
 use crate::plugin::EffectiveConfig;
+
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RowGroupPolicy {
@@ -53,4 +55,48 @@ pub(crate) fn enum_choices(definition: &OptionDef) -> Vec<(Json, String)> {
             row_choice(Json::String(value.clone()), label)
         })
         .collect()
+}
+
+fn template_option_choices(option: &TemplateOption) -> Vec<(Json, String)> {
+    option
+        .value_type
+        .values()
+        .iter()
+        .map(|value| {
+            let label = option
+                .metadata
+                .value_labels
+                .as_ref()
+                .and_then(|labels| labels.get(value))
+                .cloned()
+                .unwrap_or_else(|| value.clone());
+            row_choice(Json::String(value.clone()), label)
+        })
+        .collect()
+}
+
+pub(crate) fn append_template_option_rows(
+    options: &BTreeMap<String, TemplateOption>,
+    effective: &EffectiveConfig,
+    explicit_paths: &BTreeSet<String>,
+    rows: &mut BTreeMap<String, RowSpec>,
+    order: &mut Vec<String>,
+) {
+    for (name, option) in options {
+        let path = format!("options.{}", name);
+        rows.insert(
+            path.clone(),
+            RowSpec {
+                path: path.clone(),
+                value: string_row_value(effective, &path, &option.default),
+                default: SelectionValue::Value(option.default.clone()),
+                explicit: explicit_paths.contains(&path),
+                metadata_label: Some(option.metadata.label.clone()),
+                metadata_category: option.metadata.category.clone(),
+                group_policy: RowGroupPolicy::Plain,
+                choices: template_option_choices(option),
+            },
+        );
+        order.push(path);
+    }
 }

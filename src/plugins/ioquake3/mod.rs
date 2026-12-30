@@ -1,24 +1,27 @@
 //! Standalone ioquake3 template document and launch handler.
 
 use crate::document::{
-    optional_string_field, parse_catalog_ref, string_field, CatalogRef, DocumentError,
-    GenericExecutable, PathGrammar, Rule, StdinPolicy, TemplateOption,
+    optional_string_field, parse_catalog_ref, string_field, CatalogRef, DocumentError, PathGrammar,
+    PathRule, Preset, Rule, SelectionValue, StdinPolicy, TemplateOption,
 };
 use crate::game::{load_game_manifest, GameManifest};
 use crate::json::Json;
-use crate::plugin::{CatalogView, EffectiveConfig, Handler, HandlerError, LaunchPlan};
-use crate::root::TemplateRef;
+use crate::plugin::analysis::{analyze_standalone_template, AnalysisError};
+use crate::plugin::{
+    append_template_option_rows, CatalogView, EffectiveConfig, Handler, HandlerError, LaunchPlan,
+    Problem, ResolvedSelection, RowSpec,
+};
 use crate::standalone::{
     parent_of_game_dir, parse_standalone_template, resolve_extension, resolve_video_settings,
     save_dir_launch_env, validate_relative_subdir, validate_save_dir,
 };
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 pub const IOQUAKE3_TEMPLATE_SCHEMA_ID: &str = "nitropod.ioquake3.template";
 pub const IOQUAKE3_TEMPLATE_SCHEMA: &str =
-    include_str!("../schemas/plugins/ioquake3/template.schema.json");
+    include_str!("../../../schemas/plugins/ioquake3/template.schema.json");
 pub const DEFAULT_IOQUAKE3_HOME_PATH: &str = "ioquake3";
 const BASE_GAME: &str = "baseq3";
 
@@ -31,6 +34,42 @@ pub struct Ioquake3Template {
     pub home_path: String,
     pub options: BTreeMap<String, TemplateOption>,
     pub rules: Vec<Rule>,
+}
+
+pub(crate) const PATH_RULES: [PathRule; 1] = [PathRule {
+    head: "options",
+    params: &["name"],
+}];
+
+pub(crate) fn analyze_template(
+    view: &dyn CatalogView,
+    grammar: &PathGrammar,
+    preset: &Preset,
+    template: &Ioquake3Template,
+    values: &mut BTreeMap<String, SelectionValue>,
+    selectable: &mut BTreeSet<String>,
+    problems: &mut Vec<Problem>,
+) -> Result<ResolvedSelection, AnalysisError> {
+    analyze_standalone_template(
+        view,
+        grammar,
+        preset,
+        &template.executable,
+        &template.options,
+        values,
+        selectable,
+        problems,
+    )
+}
+
+pub(crate) fn options_for_template(
+    template: &Ioquake3Template,
+    effective: &EffectiveConfig,
+    explicit_paths: &BTreeSet<String>,
+    rows: &mut BTreeMap<String, RowSpec>,
+    order: &mut Vec<String>,
+) {
+    append_template_option_rows(&template.options, effective, explicit_paths, rows, order);
 }
 
 impl Ioquake3Template {
@@ -68,13 +107,13 @@ impl Ioquake3Template {
     }
 }
 
-pub struct Ioquake3Handler;
+pub(crate) struct Ioquake3Composer;
 
-impl<'a> Handler<TemplateRef<'a>> for Ioquake3Handler {
+impl<'a> Handler<&'a Ioquake3Template> for Ioquake3Composer {
     fn compose(
         &self,
         catalog: &dyn CatalogView,
-        template: TemplateRef<'a>,
+        template: &'a Ioquake3Template,
         effective: &EffectiveConfig,
         content: &Path,
         launch_dir: &Path,
@@ -87,16 +126,11 @@ impl<'a> Handler<TemplateRef<'a>> for Ioquake3Handler {
     fn compose_for_game(
         &self,
         catalog: &dyn CatalogView,
-        template: TemplateRef<'a>,
+        template: &'a Ioquake3Template,
         effective: &EffectiveConfig,
         game: &GameManifest,
         _launch_dir: &Path,
     ) -> Result<LaunchPlan, HandlerError> {
-        let TemplateRef::Ioquake3(template) = template else {
-            return Err(HandlerError::config(
-                "ioquake3 handler requires an ioquake3 template",
-            ));
-        };
         compose_ioquake3(catalog, template, effective, game)
     }
 }
@@ -111,7 +145,7 @@ fn compose_ioquake3(
         return Err(HandlerError::config("content path must not be empty"));
     }
     let executable = catalog
-        .resolve::<GenericExecutable>(&template.executable.to_string())
+        .executable(&template.executable.to_string())
         .map_err(|error| {
             HandlerError::config(format!(
                 "cannot resolve ioquake3 executable \"{}\": {}",
@@ -164,7 +198,7 @@ fn compose_ioquake3(
     }
     let (env, ensure_dirs) = save_dir_launch_env(&template.save_dir);
     Ok(LaunchPlan {
-        program: executable.exec.clone(),
+        program: executable.exec,
         args,
         rom: None,
         prefix_args: Vec::new(),

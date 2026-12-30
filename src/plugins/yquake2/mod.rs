@@ -2,23 +2,27 @@
 
 use crate::document::{
     invalid, object_value, optional_string_field, parse_catalog_ref, string_field, CatalogRef,
-    DocumentError, GenericExecutable, PathGrammar, Rule, StdinPolicy, TemplateOption,
+    DocumentError, PathGrammar, PathRule, Preset, RefKind, Rule, SelectionValue, StdinPolicy,
+    TemplateOption,
 };
 use crate::game::{load_game_manifest, GameManifest};
 use crate::json::Json;
-use crate::plugin::{CatalogView, EffectiveConfig, Handler, HandlerError, LaunchPlan};
-use crate::root::TemplateRef;
+use crate::plugin::analysis::{analyze_standalone_template, AnalysisError};
+use crate::plugin::{
+    append_template_option_rows, CatalogView, EffectiveConfig, Handler, HandlerError, LaunchPlan,
+    Problem, ResolvedSelection, RowSpec,
+};
 use crate::standalone::{
     parent_of_game_dir, parse_standalone_template, resolve_extension, resolve_video_settings,
     save_dir_launch_env, validate_relative_subdir, validate_save_dir,
 };
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 pub const YQUAKE2_TEMPLATE_SCHEMA_ID: &str = "nitropod.yquake2.template";
 pub const YQUAKE2_TEMPLATE_SCHEMA: &str =
-    include_str!("../schemas/plugins/yquake2/template.schema.json");
+    include_str!("../../../schemas/plugins/yquake2/template.schema.json");
 pub const DEFAULT_YQUAKE2_CFG_DIR: &str = "yquake2";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,6 +35,50 @@ pub struct Yquake2Template {
     pub cfg_dir: String,
     pub options: BTreeMap<String, TemplateOption>,
     pub rules: Vec<Rule>,
+}
+
+pub(crate) const PATH_RULES: [PathRule; 1] = [PathRule {
+    head: "options",
+    params: &["name"],
+}];
+
+pub(crate) fn analyze_template(
+    view: &dyn CatalogView,
+    grammar: &PathGrammar,
+    preset: &Preset,
+    template: &Yquake2Template,
+    values: &mut BTreeMap<String, SelectionValue>,
+    selectable: &mut BTreeSet<String>,
+    problems: &mut Vec<Problem>,
+) -> Result<ResolvedSelection, AnalysisError> {
+    let default_ref = template
+        .executables
+        .get(&template.default_extension)
+        .ok_or_else(|| AnalysisError::ResolvedCatalogMissing {
+            kind: RefKind::Executable,
+            name: template.default_extension.clone(),
+            release: template.id.clone(),
+        })?;
+    analyze_standalone_template(
+        view,
+        grammar,
+        preset,
+        default_ref,
+        &template.options,
+        values,
+        selectable,
+        problems,
+    )
+}
+
+pub(crate) fn options_for_template(
+    template: &Yquake2Template,
+    effective: &EffectiveConfig,
+    explicit_paths: &BTreeSet<String>,
+    rows: &mut BTreeMap<String, RowSpec>,
+    order: &mut Vec<String>,
+) {
+    append_template_option_rows(&template.options, effective, explicit_paths, rows, order);
 }
 
 impl Yquake2Template {
@@ -108,13 +156,13 @@ impl Yquake2Template {
     }
 }
 
-pub struct Yquake2Handler;
+pub(crate) struct Yquake2Composer;
 
-impl<'a> Handler<TemplateRef<'a>> for Yquake2Handler {
+impl<'a> Handler<&'a Yquake2Template> for Yquake2Composer {
     fn compose(
         &self,
         catalog: &dyn CatalogView,
-        template: TemplateRef<'a>,
+        template: &'a Yquake2Template,
         effective: &EffectiveConfig,
         content: &Path,
         launch_dir: &Path,
@@ -127,16 +175,11 @@ impl<'a> Handler<TemplateRef<'a>> for Yquake2Handler {
     fn compose_for_game(
         &self,
         catalog: &dyn CatalogView,
-        template: TemplateRef<'a>,
+        template: &'a Yquake2Template,
         effective: &EffectiveConfig,
         game: &GameManifest,
         _launch_dir: &Path,
     ) -> Result<LaunchPlan, HandlerError> {
-        let TemplateRef::Yquake2(template) = template else {
-            return Err(HandlerError::config(
-                "yquake2 handler requires a yquake2 template",
-            ));
-        };
         compose_yquake2(catalog, template, effective, game)
     }
 }
@@ -169,7 +212,7 @@ fn compose_yquake2(
         )));
     };
     let executable = catalog
-        .resolve::<GenericExecutable>(&executable_ref.to_string())
+        .executable(&executable_ref.to_string())
         .map_err(|error| {
             HandlerError::config(format!(
                 "cannot resolve yquake2 executable \"{}\": {}",
@@ -205,7 +248,7 @@ fn compose_yquake2(
     }
     let (env, ensure_dirs) = save_dir_launch_env(&template.save_dir);
     Ok(LaunchPlan {
-        program: executable.exec.clone(),
+        program: executable.exec,
         args,
         rom: None,
         prefix_args: Vec::new(),

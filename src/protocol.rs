@@ -1,21 +1,18 @@
 //! Protocol v2 document construction from loaded root documents.
 
 use crate::document::{
-    GenericTemplate, Presentation, PresentationRow, Preset, RuleConsequence, SelectionValue,
-    TemplateOption, SUPPORTED_DOCUMENT_VERSION,
+    Presentation, PresentationRow, Preset, RuleConsequence, SelectionValue,
+    SUPPORTED_DOCUMENT_VERSION,
 };
 use crate::evaluation::{
     evaluate, validate_candidate, validate_preset, CandidatePreset, EvaluationError,
     ValidationReport,
 };
 use crate::json::Json;
-use crate::plugin::{
-    row_choice, string_row_value, EffectiveConfig, Fix, Problem, ProblemKind, RowGroupPolicy,
-    RowSpec,
-};
-use crate::plugins::options_for_retroarch;
+use crate::plugin::{Fix, Problem, ProblemKind, RowGroupPolicy, RowSpec};
+use crate::plugins::{self, template_label, TemplateRef};
 use crate::repair::repair_preset;
-use crate::root::{Root, TemplateRef};
+use crate::root::Root;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -155,112 +152,12 @@ fn validate_problem_json(
     object
 }
 
-fn template_option_choices(option: &TemplateOption) -> Vec<(Json, String)> {
-    option
-        .value_type
-        .values()
-        .iter()
-        .map(|value| {
-            let label = option
-                .metadata
-                .value_labels
-                .as_ref()
-                .and_then(|labels| labels.get(value))
-                .cloned()
-                .unwrap_or_else(|| value.clone());
-            row_choice(Json::String(value.clone()), label)
-        })
-        .collect()
-}
-
-fn options_for_generic(
-    root: &Root,
-    template: &GenericTemplate,
-    effective: &EffectiveConfig,
-    explicit_paths: &BTreeSet<String>,
-    rows: &mut BTreeMap<String, RowSpec>,
-    order: &mut Vec<String>,
-) {
-    let executable_default = template.executable.default.to_string();
-    let executable_document = effective.executable.as_ref().and_then(|selection| {
-        root.executables
-            .get(&(selection.name.clone(), selection.release.clone()))
-    });
-    let executable_choices = template
-        .executable
-        .choices
-        .iter()
-        .map(|choice| {
-            let reference = choice.to_string();
-            let label = root
-                .resolve_executable(&reference)
-                .map(|document| document.metadata.display_name.clone())
-                .unwrap_or_else(|_| reference.clone());
-            row_choice(Json::String(reference), label)
-        })
-        .collect();
-    let executable_path = "executable".to_string();
-    rows.insert(
-        executable_path.clone(),
-        RowSpec {
-            path: executable_path.clone(),
-            value: SelectionValue::Value(
-                effective
-                    .text("executable")
-                    .unwrap_or(&executable_default)
-                    .to_string(),
-            ),
-            default: SelectionValue::Value(executable_default),
-            explicit: explicit_paths.contains(&executable_path),
-            metadata_label: executable_document
-                .map(|document| document.metadata.display_name.clone()),
-            metadata_category: None,
-            group_policy: RowGroupPolicy::Plain,
-            choices: executable_choices,
-        },
-    );
-    order.push(executable_path);
-
-    append_template_option_rows(&template.options, effective, explicit_paths, rows, order);
-}
-
-fn append_template_option_rows(
-    options: &BTreeMap<String, TemplateOption>,
-    effective: &EffectiveConfig,
-    explicit_paths: &BTreeSet<String>,
-    rows: &mut BTreeMap<String, RowSpec>,
-    order: &mut Vec<String>,
-) {
-    for (name, option) in options {
-        let path = format!("options.{}", name);
-        rows.insert(
-            path.clone(),
-            RowSpec {
-                path: path.clone(),
-                value: string_row_value(effective, &path, &option.default),
-                default: SelectionValue::Value(option.default.clone()),
-                explicit: explicit_paths.contains(&path),
-                metadata_label: Some(option.metadata.label.clone()),
-                metadata_category: option.metadata.category.clone(),
-                group_policy: RowGroupPolicy::Plain,
-                choices: template_option_choices(option),
-            },
-        );
-        order.push(path);
-    }
-}
-
 fn unavailable_row_reasons(
     root: &Root,
     template: TemplateRef<'_>,
     presentation: Option<&Presentation>,
 ) -> BTreeMap<String, String> {
-    let rules = match template {
-        TemplateRef::Retroarch(template) => &template.rules,
-        TemplateRef::Generic(template) => &template.rules,
-        TemplateRef::Yquake2(template) => &template.rules,
-        TemplateRef::Ioquake3(template) => &template.rules,
-    };
+    let rules = template.rules();
     let mut reasons = BTreeMap::new();
     for rule in rules {
         if let RuleConsequence::RequiresTool(tool_ref) = &rule.consequence {
@@ -349,30 +246,6 @@ fn row_with_problems_json(
     object
 }
 
-fn template_label(root: &Root, template_id: &str) -> String {
-    match root.template(template_id) {
-        Some(TemplateRef::Retroarch(template)) => root
-            .resolve_distribution(&template.distribution.default.to_string())
-            .map(|document| document.metadata.distribution_name.clone())
-            .unwrap_or_else(|_| template_id.to_string()),
-        Some(TemplateRef::Generic(template)) => root
-            .resolve_executable(&template.executable.default.to_string())
-            .map(|document| document.metadata.display_name.clone())
-            .unwrap_or_else(|_| template_id.to_string()),
-        Some(TemplateRef::Yquake2(template)) => template
-            .executables
-            .get(&template.default_extension)
-            .and_then(|exe| root.resolve_executable(&exe.to_string()).ok())
-            .map(|document| document.metadata.display_name.clone())
-            .unwrap_or_else(|| template_id.to_string()),
-        Some(TemplateRef::Ioquake3(template)) => root
-            .resolve_executable(&template.executable.to_string())
-            .map(|document| document.metadata.display_name.clone())
-            .unwrap_or_else(|_| template_id.to_string()),
-        None => template_id.to_string(),
-    }
-}
-
 pub fn options_document(
     root: &Root,
     system: &str,
@@ -413,38 +286,14 @@ pub fn options_document(
     let explicit_paths: BTreeSet<String> = effective_preset.selection.keys().cloned().collect();
     let mut specs = BTreeMap::new();
     let mut order = Vec::new();
-    match template {
-        TemplateRef::Retroarch(retroarch) => options_for_retroarch(
-            root,
-            retroarch,
-            &evaluation.config,
-            &explicit_paths,
-            &mut specs,
-            &mut order,
-        ),
-        TemplateRef::Generic(generic) => options_for_generic(
-            root,
-            generic,
-            &evaluation.config,
-            &explicit_paths,
-            &mut specs,
-            &mut order,
-        ),
-        TemplateRef::Yquake2(yquake2) => append_template_option_rows(
-            &yquake2.options,
-            &evaluation.config,
-            &explicit_paths,
-            &mut specs,
-            &mut order,
-        ),
-        TemplateRef::Ioquake3(ioquake3) => append_template_option_rows(
-            &ioquake3.options,
-            &evaluation.config,
-            &explicit_paths,
-            &mut specs,
-            &mut order,
-        ),
-    }
+    plugins::options_rows(
+        root,
+        template,
+        &evaluation.config,
+        &explicit_paths,
+        &mut specs,
+        &mut order,
+    );
 
     let mut rows = Vec::new();
     let mut emitted = BTreeSet::new();

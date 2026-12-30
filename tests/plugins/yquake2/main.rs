@@ -41,42 +41,11 @@ fn setup_yquake2_root(scratch: &TempRoot, options_override: Option<Json>) -> (Pa
     write_stub(&exe_xatrix, "xatrix");
     write_stub(&exe_rogue, "rogue");
 
-    for (name, exec) in [
+    scratch.write_executable_catalog(&[
         ("yquake2", &exe_base),
         ("yquake2-the-reckoning", &exe_xatrix),
         ("yquake2-ground-zero", &exe_rogue),
-    ] {
-        let doc = parse(&format!(
-            r#"{{
-              "schema": "nitropod.generic.executable",
-              "version": 1,
-              "name": "{name}",
-              "release": "1.0",
-              "metadata": {{"displayName": "{name}"}},
-              "exec": "{}"
-            }}"#,
-            exec.to_string_lossy()
-        ))
-        .expect("exe doc");
-        scratch.write_json(
-            &format!("catalog/generic/executables/{name}-1.0.json"),
-            &doc,
-        );
-    }
-
-    let aliases = parse(
-        r#"{
-          "schema": "nitropod.aliases",
-          "version": 1,
-          "executables": {
-            "yquake2": {"latest": "1.0"},
-            "yquake2-the-reckoning": {"latest": "1.0"},
-            "yquake2-ground-zero": {"latest": "1.0"}
-          }
-        }"#,
-    )
-    .expect("aliases json");
-    scratch.write_json("catalog/generic/aliases.json", &aliases);
+    ]);
 
     let options = options_override.unwrap_or_else(|| {
         parse(

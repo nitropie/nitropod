@@ -41,6 +41,38 @@ impl TempRoot {
         parse(&text).unwrap_or_else(|error| panic!("parse {}: {}", relative, error))
     }
 
+    #[allow(dead_code)]
+    pub fn write_executable_catalog(&self, executables: &[(&str, &std::path::Path)]) {
+        let mut latest = String::new();
+        for (index, (name, exec)) in executables.iter().enumerate() {
+            let document = parse(&format!(
+                r#"{{
+                  "schema": "nitropod.generic.executable",
+                  "version": 1,
+                  "name": "{name}",
+                  "release": "1.0",
+                  "metadata": {{"displayName": "{name}"}},
+                  "exec": "{}"
+                }}"#,
+                exec.to_string_lossy()
+            ))
+            .expect("executable document");
+            self.write_json(
+                &format!("catalog/generic/executables/{name}-1.0.json"),
+                &document,
+            );
+            if index > 0 {
+                latest.push(',');
+            }
+            latest.push_str(&format!(r#""{name}": {{"latest": "1.0"}}"#));
+        }
+        let aliases = parse(&format!(
+            r#"{{"schema": "nitropod.aliases", "version": 1, "executables": {{{latest}}}}}"#
+        ))
+        .expect("aliases document");
+        self.write_json("catalog/generic/aliases.json", &aliases);
+    }
+
     pub fn write_json(&self, relative: &str, value: &Json) {
         let path = self.path().join(relative);
         if let Some(parent) = path.parent() {

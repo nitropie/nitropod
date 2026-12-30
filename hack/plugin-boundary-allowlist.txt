@@ -12,12 +12,3 @@ nix/lib/ioquake3.nix
 nix/lib/presets.nix
 nix/lib/retroarch.nix
 nix/lib/yquake2.nix
-src/document.rs
-src/evaluation.rs
-src/generic.rs
-src/ioquake3.rs
-src/protocol.rs
-src/root.rs
-src/yquake2.rs
-tests/plugins/ioquake3/main.rs
-tests/plugins/yquake2/main.rs

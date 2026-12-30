@@ -8,8 +8,8 @@ use crate::game::{load_game_manifest, GameManifest};
 use crate::json::parse;
 use crate::json::Json;
 use crate::plugin::{EffectiveConfig, HandlerError, LaunchFile, LaunchLink};
+use crate::plugins::TemplateRef;
 use crate::root::Root;
-use crate::root::TemplateRef;
 
 use std::cell::RefCell;
 use std::fs;

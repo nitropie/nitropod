@@ -1,8 +1,9 @@
 //! Generic handler composition and real-binary stub golden tests.
 
+#[path = "../../support/mod.rs"]
 mod support;
 
-#[path = "support/json.rs"]
+#[path = "../../support/json.rs"]
 mod support_json;
 
 use nitropod::json::{parse, Json};
@@ -76,7 +77,7 @@ fn configure_stubs(scratch: &TempRoot) -> Stubs {
 fn remove_gamemode_tool(scratch: &TempRoot) {
     fs::remove_file(scratch.path().join("catalog/tools/gamemode-1.8.2.json"))
         .expect("remove gamemode tool");
-    scratch.mutate("catalog/retroarch/aliases.json", |document| {
+    scratch.mutate(support::TOOL_ALIASES_FIXTURE, |document| {
         document
             .as_object_mut()
             .expect("aliases object")
@@ -412,7 +413,7 @@ fn two_wraps_apply_in_option_then_action_order() {
         )
         .expect("outertool"),
     );
-    scratch.mutate("catalog/retroarch/aliases.json", |document| {
+    scratch.mutate(support::TOOL_ALIASES_FIXTURE, |document| {
         let tools = json_object_mut(document, "tools")
             .as_object_mut()
             .expect("tool aliases");

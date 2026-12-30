@@ -1,17 +1,14 @@
 //! Evaluation of sparse presets against the loaded catalog and templates.
 
 use crate::document::{
-    CatalogRef, Condition, DocumentError, GenericTemplate, Preset, RefKind, Rule, RuleConsequence,
-    SelectionValue, PRESET_SCHEMA_ID, SUPPORTED_DOCUMENT_VERSION,
+    Condition, DocumentError, Preset, RefKind, Rule, RuleConsequence, SelectionValue,
+    PRESET_SCHEMA_ID, SUPPORTED_DOCUMENT_VERSION,
 };
 use crate::json::{self, Json};
-use crate::plugin::analysis::{
-    process_catalog_choice, process_option_value, unknown_selection_problems, AnalysisError,
-    CatalogChoiceOutcome,
-};
-use crate::plugin::{EffectiveConfig, Problem, ProblemKind, ResolvedSelection};
+use crate::plugin::analysis::AnalysisError;
+use crate::plugin::{EffectiveConfig, Problem, ProblemKind};
 use crate::plugins;
-use crate::root::{Root, TemplateRef};
+use crate::root::Root;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -191,18 +188,6 @@ struct Analysis {
     problems: Vec<Problem>,
 }
 
-fn resolve_executable_selection(
-    root: &Root,
-    reference: &str,
-) -> Result<ResolvedSelection, DocumentError> {
-    let document = root.resolve_executable(reference)?;
-    Ok(ResolvedSelection {
-        reference: reference.to_string(),
-        name: document.name.clone(),
-        release: document.release.clone(),
-    })
-}
-
 fn condition_matches(values: &BTreeMap<String, SelectionValue>, condition: &Condition) -> bool {
     matches!(
         values.get(&condition.path),
@@ -310,175 +295,30 @@ fn analyze(root: &Root, system: &str, preset: &Preset) -> Result<Analysis, Evalu
     let mut selectable = BTreeSet::new();
     let mut problems = Vec::new();
 
-    let (distribution, core, executable, violations) = match template {
-        TemplateRef::Retroarch(template) => {
-            let (distribution, core) = plugins::analyze_retroarch_template(
-                root,
-                preset,
-                template,
-                &mut values,
-                &mut selectable,
-                &mut problems,
-            )
-            .map_err(analysis_error)?;
-            let violations = evaluate_rules(root, &template.rules, &values);
-            (Some(distribution), Some(core), None, violations)
-        }
-        TemplateRef::Generic(template) => {
-            let executable = analyze_generic_template(
-                root,
-                preset,
-                template,
-                &mut values,
-                &mut selectable,
-                &mut problems,
-            )?;
-            let violations = evaluate_rules(root, &template.rules, &values);
-            (None, None, Some(executable), violations)
-        }
-        TemplateRef::Yquake2(template) => {
-            let default_ref = template
-                .executables
-                .get(&template.default_extension)
-                .ok_or_else(|| EvaluationError::ResolvedCatalogMissing {
-                    kind: RefKind::Executable,
-                    name: template.default_extension.clone(),
-                    release: template.id.clone(),
-                })?;
-            analyze_standalone_template(
-                root,
-                preset,
-                default_ref,
-                &template.options,
-                &template.rules,
-                &mut values,
-                &mut selectable,
-                &mut problems,
-            )?
-        }
-        TemplateRef::Ioquake3(template) => analyze_standalone_template(
-            root,
-            preset,
-            &template.executable,
-            &template.options,
-            &template.rules,
-            &mut values,
-            &mut selectable,
-            &mut problems,
-        )?,
-    };
+    let analysis = plugins::analyze_template(
+        root,
+        preset,
+        template,
+        &mut values,
+        &mut selectable,
+        &mut problems,
+    )
+    .map_err(analysis_error)?;
+    let violations = evaluate_rules(root, analysis.rules, &values);
     Ok(Analysis {
         evaluation: Evaluation {
             config: EffectiveConfig {
                 system: system.to_string(),
                 template: preset.template.clone(),
-                distribution,
-                core,
-                executable,
+                distribution: analysis.distribution,
+                core: analysis.core,
+                executable: analysis.executable,
                 values,
             },
             violations,
         },
         problems,
     })
-}
-
-fn analyze_generic_template(
-    root: &Root,
-    preset: &Preset,
-    template: &GenericTemplate,
-    values: &mut BTreeMap<String, SelectionValue>,
-    selectable: &mut BTreeSet<String>,
-    problems: &mut Vec<Problem>,
-) -> Result<ResolvedSelection, EvaluationError> {
-    let executable_names: BTreeSet<String> = template
-        .executable
-        .choices
-        .iter()
-        .map(|choice| choice.name.clone())
-        .collect();
-    let CatalogChoiceOutcome {
-        selection: executable_selection,
-        value: executable_value,
-        problem,
-        unresolved: _,
-    } = process_catalog_choice(
-        &|reference| resolve_executable_selection(root, reference),
-        "executable",
-        &executable_names,
-        &template.executable.default,
-        preset,
-    )?;
-    if let Some(problem) = problem {
-        problems.push(problem);
-    }
-    selectable.insert("executable".to_string());
-    values.insert("executable".to_string(), executable_value);
-
-    analyze_template_options(preset, &template.options, values, selectable, problems);
-    Ok(executable_selection)
-}
-
-#[allow(clippy::type_complexity, clippy::too_many_arguments)]
-fn analyze_standalone_template(
-    root: &Root,
-    preset: &Preset,
-    default_ref: &CatalogRef,
-    options: &BTreeMap<String, crate::document::TemplateOption>,
-    rules: &[Rule],
-    values: &mut BTreeMap<String, SelectionValue>,
-    selectable: &mut BTreeSet<String>,
-    problems: &mut Vec<Problem>,
-) -> Result<
-    (
-        Option<ResolvedSelection>,
-        Option<ResolvedSelection>,
-        Option<ResolvedSelection>,
-        Vec<RuleViolation>,
-    ),
-    EvaluationError,
-> {
-    let resolved = root
-        .resolve_executable(&default_ref.to_string())
-        .map_err(EvaluationError::Document)?;
-    let executable = ResolvedSelection {
-        reference: default_ref.to_string(),
-        name: resolved.name.clone(),
-        release: resolved.release.clone(),
-    };
-    analyze_template_options(preset, options, values, selectable, problems);
-    let violations = evaluate_rules(root, rules, values);
-    Ok((None, None, Some(executable), violations))
-}
-
-fn analyze_template_options(
-    preset: &Preset,
-    options: &BTreeMap<String, crate::document::TemplateOption>,
-    values: &mut BTreeMap<String, SelectionValue>,
-    selectable: &mut BTreeSet<String>,
-    problems: &mut Vec<Problem>,
-) {
-    for (name, option) in options {
-        let path = format!("options.{}", name);
-        selectable.insert(path.clone());
-        let (value, problem) = process_option_value(
-            &path,
-            option.value_type.values(),
-            &option.default,
-            preset.selection.get(&path),
-        );
-        if let Some(problem) = problem {
-            problems.push(problem);
-        }
-        values.insert(path, value);
-    }
-    problems.extend(unknown_selection_problems(
-        &plugins::path_grammar(),
-        preset,
-        selectable,
-        &BTreeSet::new(),
-        None,
-    ));
 }
 
 pub fn evaluate(root: &Root, system: &str, preset: &Preset) -> Result<Evaluation, EvaluationError> {

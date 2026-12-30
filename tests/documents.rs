@@ -351,8 +351,10 @@ fn loads_complete_fixture_root_and_parses_all_document_types() {
         .get(&("gamemode".to_string(), "1.8.2".to_string()))
         .expect("gamemode tool");
     assert_eq!(gamemode.exec, "/opt/nitropie/bin/gamemoderun");
-    assert_eq!(root.executables.len(), 1);
+    assert_eq!(root.plugins.generic.executables.len(), 1);
     let mupen = root
+        .plugins
+        .generic
         .executables
         .get(&("mupen64plus".to_string(), "2.6.0".to_string()))
         .expect("mupen64plus executable");
@@ -479,9 +481,11 @@ fn loads_complete_fixture_root_and_parses_all_document_types() {
         RuleConsequence::RequiresPath("systemFiles.gamegenie".to_string())
     );
 
-    assert_eq!(root.generic_templates.len(), 1);
+    assert_eq!(root.plugins.generic.templates.len(), 1);
     let n64_template = root
-        .generic_templates
+        .plugins
+        .generic
+        .templates
         .get("n64-mupen64plus-standalone")
         .expect("n64 generic template");
     assert_eq!(n64_template.system, "n64");

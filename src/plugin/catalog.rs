@@ -4,6 +4,14 @@ use crate::document::{DocumentError, RefKind, SystemFile, Tool};
 
 use std::any::Any;
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResolvedExecutable {
+    pub name: String,
+    pub release: String,
+    pub exec: String,
+    pub display_name: String,
+}
+
 pub trait CatalogView {
     fn system_file(&self, id: &str) -> Option<&SystemFile>;
 
@@ -18,6 +26,8 @@ pub trait CatalogView {
     ) -> Result<String, DocumentError>;
 
     fn catalog_document(&self, kind: RefKind, reference: &str) -> Result<&dyn Any, DocumentError>;
+
+    fn executable(&self, reference: &str) -> Result<ResolvedExecutable, DocumentError>;
 }
 
 pub trait CatalogDocument: Any {

@@ -1,30 +1,23 @@
 //! Generic handler composition.
 
-use crate::document::{
-    Action, GenericExecutable, GenericTemplate, SelectionValue, StdinPolicy, Tool,
-};
+use super::{GenericExecutable, GenericTemplate};
+use crate::document::{Action, SelectionValue, StdinPolicy, Tool};
 use crate::plugin::{CatalogView, EffectiveConfig, Handler, HandlerError, LaunchPlan};
-use crate::root::TemplateRef;
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
-pub struct GenericHandler;
+pub(crate) struct GenericComposer;
 
-impl<'a> Handler<TemplateRef<'a>> for GenericHandler {
+impl<'a> Handler<&'a GenericTemplate> for GenericComposer {
     fn compose(
         &self,
         catalog: &dyn CatalogView,
-        template: TemplateRef<'a>,
+        template: &'a GenericTemplate,
         effective: &EffectiveConfig,
         content: &Path,
         _launch_dir: &Path,
     ) -> Result<LaunchPlan, HandlerError> {
-        let TemplateRef::Generic(template) = template else {
-            return Err(HandlerError::config(
-                "generic handler requires a generic template",
-            ));
-        };
         compose_generic(catalog, template, effective, content)
     }
 }
