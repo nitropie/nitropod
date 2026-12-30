@@ -84,6 +84,18 @@ expect_pass "cores module may name every core specialization"
 write src/plugins/retroarch/cores/vice.rs 'struct Flavor;'
 expect_pass "shared flavor token passes inside the cores directory"
 
+write src/plugins/retroarch/core_document.rs 'struct CoreFlavor;'
+expect_pass "flavor token passes inside the retroarch plugin"
+rm "$repo/src/plugins/retroarch/core_document.rs"
+
+write src/core.rs 'struct Flavor;'
+expect_fail "flavor token outside the retroarch plugin fails" "src/core.rs"
+rm "$repo/src/core.rs"
+
+write src/plugins/generic/mod.rs 'struct Flavor;'
+expect_fail "flavor token in another plugin fails" "src/plugins/generic/mod.rs"
+rm "$repo/src/plugins/generic/mod.rs"
+
 write src/core.rs 'struct CoreMetadata;'
 expect_fail "retroarch document type names are matched" "src/core.rs"
 rm "$repo/src/core.rs"

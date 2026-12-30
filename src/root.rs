@@ -1,16 +1,17 @@
 //! Loader and reference resolver for a nitropod root directory.
 
 use crate::document::{
-    self, Action, Aliases, CatalogRef, Condition, ConfigExposure, DocumentError, DocumentKind,
-    GenericExecutable, GenericTemplate, IdKind, OptionDef, PathGrammar, Presentation, Preset,
-    RefKind, RetroarchCore, RetroarchDistribution, RetroarchTemplate, Rule, RuleConsequence,
+    self, Action, Aliases, CatalogRef, DocumentError, DocumentKind, GenericExecutable,
+    GenericTemplate, IdKind, PathGrammar, Presentation, Preset, RefKind, Rule, RuleConsequence,
     SelectionPath, SelectionValue, SystemFile, SystemIndex, Tool, GENERIC_TEMPLATE_SCHEMA_ID,
-    PRESET_SCHEMA_ID, RETROARCH_TEMPLATE_SCHEMA_ID, SYSTEM_SCHEMA_ID,
+    PRESET_SCHEMA_ID, SYSTEM_SCHEMA_ID,
 };
 use crate::ioquake3::{Ioquake3Template, IOQUAKE3_TEMPLATE_SCHEMA_ID};
 use crate::json::{self, Json};
 use crate::plugin::CatalogView;
 use crate::plugins;
+use crate::plugins::retroarch::{RetroarchCore, RetroarchDistribution, RetroarchTemplate};
+use crate::plugins::{PluginLocations, PluginParsed, PluginStores};
 use crate::yquake2::{Yquake2Template, YQUAKE2_TEMPLATE_SCHEMA_ID};
 
 use std::any::Any;
@@ -75,13 +76,11 @@ impl StandaloneTemplate {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Root {
-    pub distributions: BTreeMap<(String, String), RetroarchDistribution>,
-    pub cores: BTreeMap<(String, String), RetroarchCore>,
+    pub plugins: PluginStores,
     pub aliases: Aliases,
     pub system_files: BTreeMap<String, SystemFile>,
     pub tools: BTreeMap<(String, String), Tool>,
     pub executables: BTreeMap<(String, String), GenericExecutable>,
-    pub retroarch_templates: BTreeMap<String, RetroarchTemplate>,
     pub generic_templates: BTreeMap<String, GenericTemplate>,
     pub standalone_templates: BTreeMap<String, StandaloneTemplate>,
     pub systems: BTreeMap<String, SystemIndex>,
@@ -118,7 +117,7 @@ impl<'a> TemplateRef<'a> {
 }
 
 struct SourceLocations {
-    retroarch_templates: BTreeMap<String, String>,
+    plugins: PluginLocations,
     generic_templates: BTreeMap<String, String>,
     standalone_templates: BTreeMap<String, String>,
     systems: BTreeMap<String, String>,
@@ -128,12 +127,10 @@ struct SourceLocations {
 }
 
 struct ParsedDocuments {
-    distributions: Vec<(String, RetroarchDistribution)>,
-    cores: Vec<(String, RetroarchCore)>,
+    plugins: PluginParsed,
     system_files: Vec<(String, SystemFile)>,
     tools: Vec<(String, Tool)>,
     executables: Vec<(String, GenericExecutable)>,
-    retroarch_templates: Vec<(String, RetroarchTemplate)>,
     generic_templates: Vec<(String, GenericTemplate)>,
     standalone_templates: Vec<(String, StandaloneTemplate)>,
     systems: Vec<(String, SystemIndex)>,
@@ -303,31 +300,13 @@ fn parse_root_document(
         });
     }
     let location = relative.to_string();
+    if parsed
+        .plugins
+        .parse(kind, value, &location, grammar, seen)?
+    {
+        return Ok(());
+    }
     match kind {
-        DocumentKind::RetroarchDistribution => {
-            let document = RetroarchDistribution::parse_at(value, &location)?;
-            let id = format!("{}@{}", document.name, document.release);
-            push_document(
-                &mut parsed.distributions,
-                seen.entry("distribution").or_default(),
-                location,
-                id,
-                document,
-                IdKind::Distribution,
-            )
-        }
-        DocumentKind::RetroarchCore => {
-            let document = RetroarchCore::parse_at(value, &location)?;
-            let id = format!("{}@{}", document.name, document.release);
-            push_document(
-                &mut parsed.cores,
-                seen.entry("core").or_default(),
-                location,
-                id,
-                document,
-                IdKind::Core,
-            )
-        }
         DocumentKind::Aliases => {
             let document = Aliases::parse_at(value, &location)?;
             merge_aliases(&mut parsed.merged_aliases, &document, &location)?;
@@ -372,18 +351,6 @@ fn parse_root_document(
                 id,
                 document,
                 IdKind::Executable,
-            )
-        }
-        DocumentKind::RetroarchTemplate => {
-            let document = RetroarchTemplate::parse_at(value, &location, grammar)?;
-            let id = document.id.clone();
-            push_document(
-                &mut parsed.retroarch_templates,
-                seen.entry("template").or_default(),
-                location,
-                id,
-                document,
-                IdKind::Template,
             )
         }
         DocumentKind::GenericTemplate => {
@@ -441,167 +408,6 @@ fn parse_root_document(
     }
 }
 
-type ResolvedCores<'a> = BTreeMap<String, Vec<&'a RetroarchCore>>;
-
-fn invalid_retroarch_template(location: &str, message: String) -> DocumentError {
-    DocumentError::InvalidDocument {
-        location: location.to_string(),
-        schema: RETROARCH_TEMPLATE_SCHEMA_ID.to_string(),
-        message,
-    }
-}
-
-fn core_option<'a>(core: &'a RetroarchCore, key: &str) -> Option<&'a OptionDef> {
-    core.options.iter().find(|option| option.key == key)
-}
-
-fn validate_per_core_exposure(
-    cores: &[&RetroarchCore],
-    location: &str,
-    exposure: &ConfigExposure,
-) -> Result<(), DocumentError> {
-    for key in &exposure.exposed {
-        for core in cores {
-            if core_option(core, key).is_none() {
-                return Err(invalid_retroarch_template(
-                    location,
-                    format!(
-                        "core \"{}@{}\" exposes unknown option \"{}\"",
-                        core.name, core.release, key
-                    ),
-                ));
-            }
-        }
-    }
-    for (key, value) in &exposure.fixed {
-        for core in cores {
-            let Some(option) = core_option(core, key) else {
-                return Err(invalid_retroarch_template(
-                    location,
-                    format!(
-                        "core \"{}@{}\" fixes unknown option \"{}\" to value \"{}\"",
-                        core.name, core.release, key, value
-                    ),
-                ));
-            };
-            if !option
-                .value_type
-                .values()
-                .iter()
-                .any(|allowed| allowed == value)
-            {
-                return Err(invalid_retroarch_template(
-                    location,
-                    format!(
-                        "core \"{}@{}\" fixes option \"{}\" to unknown value \"{}\"",
-                        core.name, core.release, key, value
-                    ),
-                ));
-            }
-        }
-    }
-    Ok(())
-}
-
-fn validate_rule_core_option(
-    resolved_cores: &ResolvedCores<'_>,
-    location: &str,
-    rule_id: &str,
-    path: &str,
-    equals: Option<&str>,
-) -> Result<(), DocumentError> {
-    let parsed = SelectionPath::parse(path, &plugins::path_grammar()).map_err(|error| {
-        invalid_retroarch_template(
-            location,
-            format!(
-                "rule \"{}\" has invalid path \"{}\": {}",
-                rule_id, path, error
-            ),
-        )
-    })?;
-    if parsed.head() != "coreOptions" {
-        return Ok(());
-    }
-    let [core, key] = parsed.args() else {
-        return Ok(());
-    };
-    let comparison = equals
-        .map(|value| format!(" with value \"{}\"", value))
-        .unwrap_or_default();
-    let Some(cores) = resolved_cores.get(core) else {
-        return Err(invalid_retroarch_template(
-            location,
-            format!(
-                "rule \"{}\" references unknown core \"{}\" in path \"{}\"{}",
-                rule_id, core, path, comparison
-            ),
-        ));
-    };
-    for resolved_core in cores {
-        let Some(option) = core_option(resolved_core, key) else {
-            return Err(invalid_retroarch_template(
-                location,
-                format!(
-                    "rule \"{}\" references unknown option \"{}\" on core \"{}@{}\"{}",
-                    rule_id, key, resolved_core.name, resolved_core.release, comparison
-                ),
-            ));
-        };
-        if let Some(value) = equals {
-            if !option
-                .value_type
-                .values()
-                .iter()
-                .any(|allowed| allowed == value)
-            {
-                return Err(invalid_retroarch_template(
-                    location,
-                    format!(
-                        "rule \"{}\" compares option \"{}\" on core \"{}@{}\" to unknown value \"{}\"",
-                        rule_id, key, resolved_core.name, resolved_core.release, value
-                    ),
-                ));
-            }
-        }
-    }
-    Ok(())
-}
-
-fn validate_rule_condition_core_option(
-    resolved_cores: &ResolvedCores<'_>,
-    location: &str,
-    rule_id: &str,
-    condition: &Condition,
-) -> Result<(), DocumentError> {
-    validate_rule_core_option(
-        resolved_cores,
-        location,
-        rule_id,
-        &condition.path,
-        Some(&condition.equals),
-    )
-}
-
-fn validate_rule_core_options(
-    resolved_cores: &ResolvedCores<'_>,
-    location: &str,
-    rule: &Rule,
-) -> Result<(), DocumentError> {
-    validate_rule_condition_core_option(resolved_cores, location, &rule.id, &rule.trigger)?;
-    for condition in &rule.when {
-        validate_rule_condition_core_option(resolved_cores, location, &rule.id, condition)?;
-    }
-    match &rule.consequence {
-        RuleConsequence::RequiresPath(path) => {
-            validate_rule_core_option(resolved_cores, location, &rule.id, path, None)
-        }
-        RuleConsequence::Implies(condition) => {
-            validate_rule_condition_core_option(resolved_cores, location, &rule.id, condition)
-        }
-        RuleConsequence::RequiresTool(_) => Ok(()),
-    }
-}
-
 impl Root {
     pub fn load(directory: &Path) -> Result<Self, DocumentError> {
         let mut files = Vec::new();
@@ -617,12 +423,10 @@ impl Root {
         files.sort_by(|left, right| left.0.cmp(&right.0));
 
         let mut parsed = ParsedDocuments {
-            distributions: Vec::new(),
-            cores: Vec::new(),
+            plugins: PluginParsed::default(),
             system_files: Vec::new(),
             tools: Vec::new(),
             executables: Vec::new(),
-            retroarch_templates: Vec::new(),
             generic_templates: Vec::new(),
             standalone_templates: Vec::new(),
             systems: Vec::new(),
@@ -646,12 +450,9 @@ impl Root {
             parse_root_document(&relative, &value, &mut parsed, &mut seen, &grammar)?;
         }
 
+        let (plugin_stores, plugin_locations) = parsed.plugins.finish();
         let locations = SourceLocations {
-            retroarch_templates: parsed
-                .retroarch_templates
-                .iter()
-                .map(|(location, document)| (document.id.clone(), location.clone()))
-                .collect(),
+            plugins: plugin_locations,
             generic_templates: parsed
                 .generic_templates
                 .iter()
@@ -680,22 +481,6 @@ impl Root {
             alias_docs: parsed.alias_docs,
         };
 
-        let distributions = parsed
-            .distributions
-            .into_iter()
-            .map(|(_, document)| {
-                let key = (document.name.clone(), document.release.clone());
-                (key, document)
-            })
-            .collect();
-        let cores = parsed
-            .cores
-            .into_iter()
-            .map(|(_, document)| {
-                let key = (document.name.clone(), document.release.clone());
-                (key, document)
-            })
-            .collect();
         let system_files = parsed
             .system_files
             .into_iter()
@@ -716,11 +501,6 @@ impl Root {
                 let key = (document.name.clone(), document.release.clone());
                 (key, document)
             })
-            .collect();
-        let retroarch_templates = parsed
-            .retroarch_templates
-            .into_iter()
-            .map(|(_, document)| (document.id.clone(), document))
             .collect();
         let generic_templates = parsed
             .generic_templates
@@ -749,13 +529,11 @@ impl Root {
             .collect();
 
         let root = Root {
-            distributions,
-            cores,
+            plugins: plugin_stores,
             aliases: parsed.merged_aliases,
             system_files,
             tools,
             executables,
-            retroarch_templates,
             generic_templates,
             standalone_templates,
             systems,
@@ -815,11 +593,9 @@ impl Root {
     fn catalog_contains(&self, kind: RefKind, name: &str, release: &str) -> bool {
         let key = (name.to_string(), release.to_string());
         match kind {
-            RefKind::Distribution => self.distributions.contains_key(&key),
-            RefKind::Core => self.cores.contains_key(&key),
             RefKind::Executable => self.executables.contains_key(&key),
             RefKind::Tool => self.tools.contains_key(&key),
-            _ => false,
+            _ => self.plugins.entry(kind, name, release).is_some(),
         }
     }
 
@@ -861,7 +637,12 @@ impl Root {
 
     fn validate_loaded(&self, locations: &SourceLocations) -> Result<(), DocumentError> {
         self.validate_aliases(locations)?;
-        self.validate_retroarch_templates(locations)?;
+        plugins::validate_stores(
+            &self.plugins,
+            self,
+            &plugins::path_grammar(),
+            &locations.plugins,
+        )?;
         self.validate_generic_templates(locations)?;
         self.validate_standalone_templates(locations)?;
         self.validate_presets(locations)?;
@@ -890,66 +671,6 @@ impl Root {
                         }
                     }
                 }
-            }
-        }
-        Ok(())
-    }
-
-    fn validate_retroarch_templates(
-        &self,
-        locations: &SourceLocations,
-    ) -> Result<(), DocumentError> {
-        for (id, template) in &self.retroarch_templates {
-            let location = locations
-                .retroarch_templates
-                .get(id)
-                .cloned()
-                .unwrap_or_default();
-            for choice in &template.distribution.choices {
-                self.require_catalog_ref(RefKind::Distribution, choice, &location)?;
-            }
-            self.require_catalog_ref(
-                RefKind::Distribution,
-                &template.distribution.default,
-                &location,
-            )?;
-            let mut resolved_cores: ResolvedCores<'_> = BTreeMap::new();
-            for choice in &template.cores.choices {
-                let core = self.resolve_core_ref_at(choice, &location)?;
-                resolved_cores
-                    .entry(core.name.clone())
-                    .or_default()
-                    .push(core);
-            }
-            self.require_catalog_ref(RefKind::Core, &template.cores.default, &location)?;
-            for (core_name, exposure) in &template.cores.per_core {
-                if let Some(cores) = resolved_cores.get(core_name) {
-                    validate_per_core_exposure(cores, &location, exposure)?;
-                }
-            }
-            for slot in &template.system_files {
-                for choice in &slot.choices {
-                    if !self.system_files.contains_key(choice) {
-                        return Err(DocumentError::UnknownRef {
-                            location,
-                            kind: RefKind::SystemFile,
-                            reference: choice.clone(),
-                        });
-                    }
-                }
-                if let Some(default) = &slot.default {
-                    if !self.system_files.contains_key(default) {
-                        return Err(DocumentError::UnknownRef {
-                            location,
-                            kind: RefKind::SystemFile,
-                            reference: default.clone(),
-                        });
-                    }
-                }
-            }
-            self.validate_rules(&template.rules, &location)?;
-            for rule in &template.rules {
-                validate_rule_core_options(&resolved_cores, &location, rule)?;
             }
         }
         Ok(())
@@ -1190,7 +911,7 @@ impl Root {
     }
 
     pub fn template(&self, id: &str) -> Option<TemplateRef<'_>> {
-        if let Some(template) = self.retroarch_templates.get(id) {
+        if let Some(template) = self.plugins.retroarch.templates.get(id) {
             Some(TemplateRef::Retroarch(template))
         } else if let Some(template) = self.generic_templates.get(id) {
             Some(TemplateRef::Generic(template))
@@ -1224,7 +945,9 @@ impl Root {
             &parsed.version,
             "<resolve>",
         )?;
-        self.distributions
+        self.plugins
+            .retroarch
+            .distributions
             .get(&(parsed.name, release))
             .ok_or_else(|| DocumentError::UnknownRef {
                 location: "<resolve>".to_string(),
@@ -1240,7 +963,9 @@ impl Root {
     ) -> Result<&RetroarchCore, DocumentError> {
         let release =
             self.resolve_name_at(RefKind::Core, &reference.name, &reference.version, location)?;
-        self.cores
+        self.plugins
+            .retroarch
+            .cores
             .get(&(reference.name.clone(), release))
             .ok_or_else(|| DocumentError::UnknownRef {
                 location: location.to_string(),
@@ -1293,17 +1018,12 @@ impl CatalogView for Root {
     fn catalog_entry(&self, kind: RefKind, name: &str, release: &str) -> Option<&dyn Any> {
         let key = (name.to_string(), release.to_string());
         match kind {
-            RefKind::Distribution => self
-                .distributions
-                .get(&key)
-                .map(|document| document as &dyn Any),
-            RefKind::Core => self.cores.get(&key).map(|document| document as &dyn Any),
             RefKind::Executable => self
                 .executables
                 .get(&key)
                 .map(|document| document as &dyn Any),
             RefKind::Tool => self.tools.get(&key).map(|document| document as &dyn Any),
-            _ => None,
+            _ => self.plugins.entry(kind, name, release),
         }
     }
 

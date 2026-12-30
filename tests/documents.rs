@@ -190,8 +190,10 @@ fn all_fixture_documents_validate_against_published_schemas() {
 fn loads_complete_fixture_root_and_parses_all_document_types() {
     let root = load_fixture();
 
-    assert_eq!(root.distributions.len(), 1);
+    assert_eq!(root.plugins.retroarch.distributions.len(), 1);
     let distribution = root
+        .plugins
+        .retroarch
         .distributions
         .get(&("retroarch".to_string(), "1.21.0".to_string()))
         .expect("retroarch distribution");
@@ -226,8 +228,10 @@ fn loads_complete_fixture_root_and_parses_all_document_types() {
     assert_eq!(threaded.metadata.category.as_deref(), Some("video"));
     assert!(threaded.apply.is_none());
 
-    assert_eq!(root.cores.len(), 4);
+    assert_eq!(root.plugins.retroarch.cores.len(), 4);
     let fceumm = root
+        .plugins
+        .retroarch
         .cores
         .get(&("fceumm".to_string(), "fb919fb".to_string()))
         .expect("fceumm core");
@@ -266,6 +270,8 @@ fn loads_complete_fixture_root_and_parses_all_document_types() {
     assert_eq!(game_genie.metadata.category.as_deref(), Some("system"));
 
     let dosbox = root
+        .plugins
+        .retroarch
         .cores
         .get(&("dosbox-pure".to_string(), "0.9.9".to_string()))
         .expect("dosbox core");
@@ -353,9 +359,11 @@ fn loads_complete_fixture_root_and_parses_all_document_types() {
     assert_eq!(mupen.metadata.display_name, "Mupen64Plus (standalone)");
     assert_eq!(mupen.exec, "/opt/nitropie/bin/mupen64plus");
 
-    assert_eq!(root.retroarch_templates.len(), 1);
+    assert_eq!(root.plugins.retroarch.templates.len(), 1);
     let nes_template = root
-        .retroarch_templates
+        .plugins
+        .retroarch
+        .templates
         .get("nes-retroarch")
         .expect("nes retroarch template");
     assert_eq!(nes_template.system, "nes");

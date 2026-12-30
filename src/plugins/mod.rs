@@ -3,20 +3,24 @@
 //! This is the only engine-neutral module that names engines. It supplies the selection-path
 //! grammar, the catalog and document kinds and the handler dispatch the core consumes.
 
+use self::retroarch::RetroarchTemplate;
 use crate::document::DocumentError;
 use crate::document::{
-    DocumentKind, GenericExecutable, GenericTemplate, Presentation, Preset, RefKind, RetroarchCore,
-    RetroarchDistribution, RetroarchTemplate, CORE_CATALOG_KINDS, CORE_PATH_RULES,
-    GENERIC_EXECUTABLE_SCHEMA_ID, GENERIC_TEMPLATE_SCHEMA_ID, RETROARCH_CORE_SCHEMA_ID,
-    RETROARCH_DISTRIBUTION_SCHEMA_ID, RETROARCH_TEMPLATE_SCHEMA_ID,
+    DocumentKind, GenericExecutable, GenericTemplate, Presentation, Preset, RefKind, SeenIds,
+    CORE_CATALOG_KINDS, CORE_PATH_RULES, GENERIC_EXECUTABLE_SCHEMA_ID, GENERIC_TEMPLATE_SCHEMA_ID,
 };
 use crate::generic::GenericHandler;
 use crate::ioquake3::{Ioquake3Handler, Ioquake3Template};
 use crate::json::Json;
-use crate::plugin::{CatalogDocument, CatalogKind, Handler, PathGrammar, PathRule};
+use std::any::Any;
+use std::collections::BTreeMap;
+
+use crate::plugin::{CatalogDocument, CatalogKind, CatalogView, Handler, PathGrammar, PathRule};
 use crate::retroarch::RetroarchHandler;
 use crate::root::TemplateRef;
 use crate::yquake2::{Yquake2Handler, Yquake2Template};
+
+pub(crate) mod retroarch;
 
 const JSON_LOCATION: &str = "<json>";
 
@@ -27,25 +31,6 @@ pub(crate) enum Plugin {
     Ioquake3,
     Yquake2,
 }
-
-const RETROARCH_PATH_RULES: [PathRule; 4] = [
-    PathRule {
-        head: "distribution",
-        params: &[],
-    },
-    PathRule {
-        head: "core",
-        params: &[],
-    },
-    PathRule {
-        head: "config",
-        params: &["key"],
-    },
-    PathRule {
-        head: "coreOptions",
-        params: &["core", "key"],
-    },
-];
 
 const EXECUTABLE_PATH_RULES: [PathRule; 2] = [
     PathRule {
@@ -58,19 +43,6 @@ const EXECUTABLE_PATH_RULES: [PathRule; 2] = [
     },
 ];
 
-const RETROARCH_CATALOG_KINDS: [CatalogKind; 2] = [
-    CatalogKind {
-        kind: RefKind::Distribution,
-        group: "distributions",
-        schema_id: RETROARCH_DISTRIBUTION_SCHEMA_ID,
-    },
-    CatalogKind {
-        kind: RefKind::Core,
-        group: "cores",
-        schema_id: RETROARCH_CORE_SCHEMA_ID,
-    },
-];
-
 const GENERIC_CATALOG_KINDS: [CatalogKind; 1] = [CatalogKind {
     kind: RefKind::Executable,
     group: "executables",
@@ -79,28 +51,10 @@ const GENERIC_CATALOG_KINDS: [CatalogKind; 1] = [CatalogKind {
 
 impl DocumentKind {
     #[allow(non_upper_case_globals)]
-    pub const RetroarchDistribution: DocumentKind = DocumentKind::new(
-        RETROARCH_DISTRIBUTION_SCHEMA_ID,
-        "retroarch-distribution",
-        schema::RETROARCH_DISTRIBUTION_SCHEMA,
-    );
-    #[allow(non_upper_case_globals)]
-    pub const RetroarchCore: DocumentKind = DocumentKind::new(
-        RETROARCH_CORE_SCHEMA_ID,
-        "retroarch-core",
-        schema::RETROARCH_CORE_SCHEMA,
-    );
-    #[allow(non_upper_case_globals)]
     pub const GenericExecutable: DocumentKind = DocumentKind::new(
         GENERIC_EXECUTABLE_SCHEMA_ID,
         "generic-executable",
         schema::GENERIC_EXECUTABLE_SCHEMA,
-    );
-    #[allow(non_upper_case_globals)]
-    pub const RetroarchTemplate: DocumentKind = DocumentKind::new(
-        RETROARCH_TEMPLATE_SCHEMA_ID,
-        "retroarch-template",
-        schema::RETROARCH_TEMPLATE_SCHEMA,
     );
     #[allow(non_upper_case_globals)]
     pub const GenericTemplate: DocumentKind = DocumentKind::new(
@@ -132,19 +86,7 @@ impl DocumentKind {
 
 impl RefKind {
     #[allow(non_upper_case_globals)]
-    pub const Distribution: RefKind = RefKind::new("distribution");
-    #[allow(non_upper_case_globals)]
-    pub const Core: RefKind = RefKind::new("core");
-    #[allow(non_upper_case_globals)]
     pub const Executable: RefKind = RefKind::new("executable");
-}
-
-impl CatalogDocument for RetroarchDistribution {
-    const KIND: RefKind = RefKind::Distribution;
-}
-
-impl CatalogDocument for RetroarchCore {
-    const KIND: RefKind = RefKind::Core;
 }
 
 impl CatalogDocument for GenericExecutable {
@@ -154,14 +96,14 @@ impl CatalogDocument for GenericExecutable {
 impl Plugin {
     fn path_rules(self) -> &'static [PathRule] {
         match self {
-            Plugin::Retroarch => &RETROARCH_PATH_RULES,
+            Plugin::Retroarch => &retroarch::PATH_RULES,
             Plugin::Generic | Plugin::Ioquake3 | Plugin::Yquake2 => &EXECUTABLE_PATH_RULES,
         }
     }
 
     fn catalog_kinds(self) -> &'static [CatalogKind] {
         match self {
-            Plugin::Retroarch => &RETROARCH_CATALOG_KINDS,
+            Plugin::Retroarch => &retroarch::CATALOG_KINDS,
             Plugin::Generic => &GENERIC_CATALOG_KINDS,
             Plugin::Ioquake3 | Plugin::Yquake2 => &[],
         }
@@ -202,6 +144,76 @@ pub(crate) fn catalog_kinds() -> Vec<CatalogKind> {
         kinds.extend_from_slice(plugin.catalog_kinds());
     }
     kinds
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PluginStores {
+    pub retroarch: retroarch::RetroarchCatalog,
+}
+
+#[derive(Default)]
+pub(crate) struct PluginParsed {
+    retroarch: retroarch::RetroarchParsed,
+}
+
+pub(crate) struct PluginLocations {
+    retroarch_templates: BTreeMap<String, String>,
+}
+
+impl PluginParsed {
+    pub(crate) fn parse(
+        &mut self,
+        kind: DocumentKind,
+        value: &Json,
+        location: &str,
+        grammar: &PathGrammar,
+        seen: &mut SeenIds,
+    ) -> Result<bool, DocumentError> {
+        self.retroarch.parse(kind, value, location, grammar, seen)
+    }
+
+    pub(crate) fn finish(self) -> (PluginStores, PluginLocations) {
+        let (retroarch, retroarch_templates) = self.retroarch.finish();
+        (
+            PluginStores { retroarch },
+            PluginLocations {
+                retroarch_templates,
+            },
+        )
+    }
+}
+
+impl PluginStores {
+    pub(crate) fn entry(&self, kind: RefKind, name: &str, release: &str) -> Option<&dyn Any> {
+        let key = (name.to_string(), release.to_string());
+        match kind {
+            RefKind::Distribution => self
+                .retroarch
+                .distributions
+                .get(&key)
+                .map(|document| document as &dyn Any),
+            RefKind::Core => self
+                .retroarch
+                .cores
+                .get(&key)
+                .map(|document| document as &dyn Any),
+            _ => None,
+        }
+    }
+}
+
+pub(crate) fn validate_stores(
+    stores: &PluginStores,
+    view: &dyn CatalogView,
+    grammar: &PathGrammar,
+    locations: &PluginLocations,
+) -> Result<(), DocumentError> {
+    retroarch::validate_templates(
+        &stores.retroarch,
+        view,
+        grammar,
+        &locations.retroarch_templates,
+    )
 }
 
 pub fn handler_for(template: TemplateRef<'_>) -> &'static dyn for<'a> Handler<TemplateRef<'a>> {
@@ -262,14 +274,10 @@ pub mod schema {
     pub use crate::ioquake3::IOQUAKE3_TEMPLATE_SCHEMA;
     pub use crate::yquake2::YQUAKE2_TEMPLATE_SCHEMA;
 
-    pub const RETROARCH_DISTRIBUTION_SCHEMA: &str =
-        include_str!("../../schemas/plugins/retroarch/distribution.schema.json");
-    pub const RETROARCH_CORE_SCHEMA: &str =
-        include_str!("../../schemas/plugins/retroarch/core.schema.json");
-    pub const PROBE_OUTPUT_SCHEMA: &str =
-        include_str!("../../schemas/plugins/retroarch/core-probe.schema.json");
-    pub const RETROARCH_TEMPLATE_SCHEMA: &str =
-        include_str!("../../schemas/plugins/retroarch/template.schema.json");
+    pub use super::retroarch::{
+        PROBE_OUTPUT_SCHEMA, RETROARCH_CORE_SCHEMA, RETROARCH_DISTRIBUTION_SCHEMA,
+        RETROARCH_TEMPLATE_SCHEMA,
+    };
     pub const GENERIC_EXECUTABLE_SCHEMA: &str =
         include_str!("../../schemas/plugins/generic/executable.schema.json");
     pub const GENERIC_TEMPLATE_SCHEMA: &str =

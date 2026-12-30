@@ -1,9 +1,6 @@
 //! RetroArch handler composition.
 
-use crate::document::{
-    Action, OptionDef, RetroarchCore, RetroarchDistribution, RetroarchTemplate, SelectionValue,
-    SetKeyTarget,
-};
+use crate::document::{Action, OptionDef, SelectionValue, SetKeyTarget};
 use crate::engines::{
     self, RetroarchSpecializationContext, RetroarchSpecializationOutput,
     RetroarchSpecializationRegistry,
@@ -13,6 +10,7 @@ use crate::json::Json;
 use crate::plugin::{
     CatalogView, EffectiveConfig, Handler, HandlerError, LaunchFile, LaunchLink, LaunchPlan,
 };
+use crate::plugins::retroarch::{RetroarchCore, RetroarchDistribution, RetroarchTemplate};
 use crate::root::TemplateRef;
 
 use std::collections::BTreeMap;

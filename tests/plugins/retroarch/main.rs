@@ -1,11 +1,12 @@
 //! Strict template-to-core rule option validation tests.
 
+#[path = "../../support/mod.rs"]
 mod support;
 
-#[path = "support/json.rs"]
+#[path = "../../support/json.rs"]
 mod support_json;
 
-#[path = "support/template.rs"]
+#[path = "../../support/template.rs"]
 mod template_support;
 
 use nitropod::Root;

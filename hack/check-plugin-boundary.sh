@@ -77,7 +77,7 @@ mapfile -t generic_excludes < <(plugin_excludes generic)
 mapfile -t ioquake3_excludes < <(plugin_excludes ioquake3)
 mapfile -t yquake2_excludes < <(plugin_excludes yquake2)
 
-scan_tokens retroarch "$(words_regex retroarch libretro coreOptions core_options)" "${retroarch_excludes[@]}"
+scan_tokens retroarch "$(words_regex retroarch libretro coreOptions core_options flavor)" "${retroarch_excludes[@]}"
 scan_tokens generic "$(identifier_regex GenericTemplate GenericExecutable GenericHandler GENERIC_TEMPLATE GENERIC_EXECUTABLE 'nitropod\.generic' generic-template generic-executable 'crate::generic')" "${generic_excludes[@]}"
 scan_tokens ioquake3 "$(words_regex ioquake3)" "${ioquake3_excludes[@]}"
 scan_tokens yquake2 "$(words_regex yquake2)" "${yquake2_excludes[@]}"
@@ -91,9 +91,6 @@ scan_tokens core-specialization-prboom "$(words_regex prboom)" \
   ":(exclude)src/plugins/retroarch/cores/mod.rs" \
   ":(exclude,glob)src/plugins/retroarch/cores/prboom*" \
   ":(exclude,glob)src/plugins/retroarch/cores/prboom*/**" \
-  ":(exclude)tests/plugins/retroarch"
-scan_tokens core-specialization-flavor "$(words_regex flavor)" \
-  ":(exclude)src/plugins/retroarch/cores" \
   ":(exclude)tests/plugins/retroarch"
 
 cut -f1 "$work/findings" | sort -u >"$work/violations"

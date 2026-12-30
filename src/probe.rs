@@ -1,11 +1,13 @@
 //! Pure mapping and merge logic for libretro core probe output.
 
 use crate::document::{
-    option_key_has_dots, option_key_is_path_safe, parse_core_option_apply, CoreFlavor,
-    CoreMetadata, OptionDef, OptionMetadata, OptionOrigin, RetroarchCore, ValueType,
-    RETROARCH_CORE_SCHEMA_ID, SUPPORTED_DOCUMENT_VERSION,
+    option_key_has_dots, option_key_is_path_safe, OptionDef, OptionMetadata, OptionOrigin,
+    ValueType, SUPPORTED_DOCUMENT_VERSION,
 };
 use crate::json::{self, Json};
+use crate::plugins::retroarch::{
+    parse_core_option_apply, CoreFlavor, CoreMetadata, RetroarchCore, RETROARCH_CORE_SCHEMA_ID,
+};
 use crate::schema;
 
 use std::collections::{BTreeMap, BTreeSet};

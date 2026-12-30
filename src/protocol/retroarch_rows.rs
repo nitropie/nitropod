@@ -1,11 +1,10 @@
 //! Option rows of a RetroArch template for the options document.
 
 use super::{enum_choices, row_choice, string_row_value};
-use crate::document::{
-    OptionDef, RetroarchCore, RetroarchDistribution, RetroarchTemplate, SelectionValue,
-};
+use crate::document::{OptionDef, SelectionValue};
 use crate::json::Json;
 use crate::plugin::{EffectiveConfig, RowGroupPolicy, RowSpec};
+use crate::plugins::retroarch::{RetroarchCore, RetroarchDistribution, RetroarchTemplate};
 use crate::root::Root;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,7 +18,9 @@ pub(super) fn options_for_retroarch(
     order: &mut Vec<String>,
 ) {
     let distribution_document = effective.distribution.as_ref().and_then(|selection| {
-        root.distributions
+        root.plugins
+            .retroarch
+            .distributions
             .get(&(selection.name.clone(), selection.release.clone()))
     });
     retroarch_distribution_row(
@@ -41,7 +42,9 @@ pub(super) fn options_for_retroarch(
     );
 
     let core_document = effective.core.as_ref().and_then(|selection| {
-        root.cores
+        root.plugins
+            .retroarch
+            .cores
             .get(&(selection.name.clone(), selection.release.clone()))
     });
     retroarch_core_row(

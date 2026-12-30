@@ -405,6 +405,8 @@ fn existing_handlers_leave_env_and_ensure_dirs_empty() {
     let base_cfg =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/retroarch/base-retroarch.cfg");
     if let Some(dist) = retro_root
+        .plugins
+        .retroarch
         .distributions
         .get_mut(&("retroarch".to_string(), "1.21.0".to_string()))
     {

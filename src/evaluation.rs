@@ -1,13 +1,13 @@
 //! Evaluation of sparse presets against the loaded catalog and templates.
 
 use crate::document::{
-    CatalogRef, Condition, DocumentError, GenericTemplate, OptionDef, Preset, RefKind,
-    RetroarchTemplate, Rule, RuleConsequence, SelectionPath, SelectionValue, PRESET_SCHEMA_ID,
-    SUPPORTED_DOCUMENT_VERSION,
+    CatalogRef, Condition, DocumentError, GenericTemplate, OptionDef, Preset, RefKind, Rule,
+    RuleConsequence, SelectionPath, SelectionValue, PRESET_SCHEMA_ID, SUPPORTED_DOCUMENT_VERSION,
 };
 use crate::json::{self, Json};
 use crate::plugin::{EffectiveConfig, Fix, Problem, ProblemKind, ResolvedSelection};
 use crate::plugins;
+use crate::plugins::retroarch::RetroarchTemplate;
 use crate::root::{Root, TemplateRef};
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -479,8 +479,10 @@ fn evaluate_rules(
 fn selected_distribution<'a>(
     root: &'a Root,
     selection: &ResolvedSelection,
-) -> Result<&'a crate::document::RetroarchDistribution, EvaluationError> {
-    root.distributions
+) -> Result<&'a crate::plugins::retroarch::RetroarchDistribution, EvaluationError> {
+    root.plugins
+        .retroarch
+        .distributions
         .get(&(selection.name.clone(), selection.release.clone()))
         .ok_or_else(|| EvaluationError::ResolvedCatalogMissing {
             kind: RefKind::Distribution,
@@ -492,8 +494,10 @@ fn selected_distribution<'a>(
 fn selected_core<'a>(
     root: &'a Root,
     selection: &ResolvedSelection,
-) -> Result<&'a crate::document::RetroarchCore, EvaluationError> {
-    root.cores
+) -> Result<&'a crate::plugins::retroarch::RetroarchCore, EvaluationError> {
+    root.plugins
+        .retroarch
+        .cores
         .get(&(selection.name.clone(), selection.release.clone()))
         .ok_or_else(|| EvaluationError::ResolvedCatalogMissing {
             kind: RefKind::Core,

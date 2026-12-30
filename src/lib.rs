@@ -22,16 +22,14 @@ pub mod yquake2;
 
 pub use cli::{error_json, run_cli, CliError, EXIT_CONFIG};
 pub use document::{
-    Action, Aliases, CatalogRef, ChoiceSet, Condition, ConfigExposure, ConfigPlacement,
-    CoreChoices, CoreFlavor, CoreMetadata, DistributionMetadata, DocumentError, DocumentKind,
+    Action, Aliases, CatalogRef, ChoiceSet, Condition, DocumentError, DocumentKind,
     ExecutableMetadata, GenericExecutable, GenericTemplate, IdKind, OptionDef, OptionMetadata,
-    OptionOrigin, Presentation, PresentationRow, Preset, PresetOrigin, RefKind, RetroarchCore,
-    RetroarchDistribution, RetroarchTemplate, Rule, RuleConsequence, SelectionPath, SelectionValue,
-    SetKeyTarget, StdinPolicy, SystemFile, SystemFileMetadata, SystemFileSlot, SystemFiles,
-    SystemIndex, TemplateOption, Tool, ValueType, ALIASES_SCHEMA_ID, GENERIC_EXECUTABLE_SCHEMA_ID,
-    GENERIC_TEMPLATE_SCHEMA_ID, PRESENTATION_SCHEMA_ID, PRESET_SCHEMA_ID, RETROARCH_CORE_SCHEMA_ID,
-    RETROARCH_DISTRIBUTION_SCHEMA_ID, RETROARCH_TEMPLATE_SCHEMA_ID, SYSTEM_FILES_SCHEMA_ID,
-    SYSTEM_SCHEMA_ID, TOOL_SCHEMA_ID,
+    OptionOrigin, Presentation, PresentationRow, Preset, PresetOrigin, RefKind, Rule,
+    RuleConsequence, SelectionPath, SelectionValue, SetKeyTarget, StdinPolicy, SystemFile,
+    SystemFileMetadata, SystemFileSlot, SystemFiles, SystemIndex, TemplateOption, Tool, ValueType,
+    ALIASES_SCHEMA_ID, GENERIC_EXECUTABLE_SCHEMA_ID, GENERIC_TEMPLATE_SCHEMA_ID,
+    PRESENTATION_SCHEMA_ID, PRESET_SCHEMA_ID, SYSTEM_FILES_SCHEMA_ID, SYSTEM_SCHEMA_ID,
+    TOOL_SCHEMA_ID,
 };
 pub use evaluation::{
     evaluate, validate_candidate, validate_preset, validate_preset_json, CandidatePreset,
@@ -48,6 +46,11 @@ pub use launch::{build_argv, LaunchError, LaunchRuntime};
 pub use plugin::{
     CatalogView, EffectiveConfig, Fix, Handler, HandlerError, LaunchFile, LaunchLink, LaunchPlan,
     Problem, ProblemKind, ResolvedSelection,
+};
+pub use plugins::retroarch::{
+    ConfigExposure, ConfigPlacement, CoreChoices, CoreFlavor, CoreMetadata, DistributionMetadata,
+    RetroarchCore, RetroarchDistribution, RetroarchTemplate, RETROARCH_CORE_SCHEMA_ID,
+    RETROARCH_DISTRIBUTION_SCHEMA_ID, RETROARCH_TEMPLATE_SCHEMA_ID,
 };
 pub use plugins::{handler_for, schema};
 pub use probe::{merge_core, ProbeError};

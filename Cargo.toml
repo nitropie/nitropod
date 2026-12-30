@@ -14,6 +14,10 @@ name = "nitropod"
 path = "src/main.rs"
 
 [[test]]
+name = "retroarch_catalog"
+path = "tests/plugins/retroarch/main.rs"
+
+[[test]]
 name = "ioquake3"
 path = "tests/plugins/ioquake3/main.rs"
 

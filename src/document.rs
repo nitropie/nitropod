@@ -14,13 +14,10 @@ pub use kinds::{DocumentKind, RefKind};
 pub use path::SelectionPath;
 pub(crate) use path::{PathGrammar, PathRule, CORE_PATH_RULES};
 
-pub const RETROARCH_DISTRIBUTION_SCHEMA_ID: &str = "nitropod.retroarch.distribution";
-pub const RETROARCH_CORE_SCHEMA_ID: &str = "nitropod.retroarch.core";
 pub const ALIASES_SCHEMA_ID: &str = "nitropod.aliases";
 pub const SYSTEM_FILES_SCHEMA_ID: &str = "nitropod.system-files";
 pub const TOOL_SCHEMA_ID: &str = "nitropod.tool";
 pub const GENERIC_EXECUTABLE_SCHEMA_ID: &str = "nitropod.generic.executable";
-pub const RETROARCH_TEMPLATE_SCHEMA_ID: &str = "nitropod.retroarch.template";
 pub const GENERIC_TEMPLATE_SCHEMA_ID: &str = "nitropod.generic.template";
 pub const SYSTEM_SCHEMA_ID: &str = "nitropod.system";
 pub const PRESET_SCHEMA_ID: &str = "nitropod.preset";
@@ -67,6 +64,24 @@ impl IdKind {
             IdKind::Row => "row",
         }
     }
+}
+
+pub(crate) type SeenIds = BTreeMap<&'static str, BTreeMap<String, String>>;
+
+pub(crate) fn push_unique<T>(
+    documents: &mut Vec<(String, T)>,
+    seen: &mut BTreeMap<String, String>,
+    location: String,
+    id: String,
+    document: T,
+    kind: IdKind,
+) -> Result<(), DocumentError> {
+    if seen.contains_key(&id) {
+        return Err(DocumentError::DuplicateId { location, kind, id });
+    }
+    seen.insert(id, location.clone());
+    documents.push((location, document));
+    Ok(())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -210,7 +225,7 @@ pub(crate) fn object_value<'a>(
     json::require_object(value, what).map_err(|message| invalid(location, schema_id, message))
 }
 
-fn array_value<'a>(
+pub(crate) fn array_value<'a>(
     value: &'a Json,
     what: &str,
     schema_id: &str,
@@ -219,7 +234,7 @@ fn array_value<'a>(
     json::require_array(value, what).map_err(|message| invalid(location, schema_id, message))
 }
 
-fn string_value<'a>(
+pub(crate) fn string_value<'a>(
     value: &'a Json,
     what: &str,
     schema_id: &str,
@@ -278,7 +293,7 @@ pub(crate) fn validate_config_key_text(key: &str) -> Result<(), String> {
     }
 }
 
-fn string_array(
+pub(crate) fn string_array(
     value: &Json,
     what: &str,
     schema_id: &str,
@@ -291,7 +306,7 @@ fn string_array(
     Ok(result)
 }
 
-fn check_document_header(
+pub(crate) fn check_document_header(
     value: &Json,
     kind: DocumentKind,
     location: &str,
@@ -767,7 +782,7 @@ fn parse_option_def(
     })
 }
 
-fn parse_option_apply(
+pub(crate) fn parse_option_apply(
     value: &Json,
     key: &str,
     value_type: &ValueType,
@@ -797,24 +812,7 @@ fn parse_option_apply(
     Ok(apply)
 }
 
-pub(crate) fn parse_core_option_apply(
-    key: &str,
-    value: &Json,
-    value_type: &ValueType,
-) -> Result<Option<BTreeMap<String, Vec<Action>>>, DocumentError> {
-    let schema_id = RETROARCH_CORE_SCHEMA_ID;
-    let location = "<json>";
-    core_schema::validate_subschema(
-        schema_id,
-        DocumentKind::RetroarchCore.schema_text(),
-        &["properties", "options", "items", "properties", "apply"],
-        value,
-    )
-    .map_err(|error| invalid(location, schema_id, error))?;
-    parse_option_apply(value, key, value_type, schema_id, location).map(Some)
-}
-
-fn parse_option_defs(
+pub(crate) fn parse_option_defs(
     value: &Json,
     field: &str,
     schema_id: &str,
@@ -835,345 +833,6 @@ fn parse_option_defs(
         options.push(option);
     }
     Ok(options)
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DistributionMetadata {
-    pub distribution_name: String,
-    pub semver: Option<String>,
-    pub released_at: Option<String>,
-    pub git_repo: Option<String>,
-    pub git_commit_sha1: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ConfigPlacement {
-    pub post_include_keys: Vec<String>,
-}
-
-fn parse_config_placement(
-    value: &Json,
-    schema_id: &str,
-    location: &str,
-) -> Result<ConfigPlacement, DocumentError> {
-    let object = object_value(value, "configPlacement", schema_id, location)?;
-    let keys_value = object.get("postIncludeKeys").ok_or_else(|| {
-        invalid(
-            location,
-            schema_id,
-            "missing field \"configPlacement.postIncludeKeys\"",
-        )
-    })?;
-    let mut keys = Vec::new();
-    let mut seen = BTreeSet::new();
-    for item in array_value(
-        keys_value,
-        "configPlacement.postIncludeKeys",
-        schema_id,
-        location,
-    )? {
-        let key = string_value(item, "postIncludeKeys entry", schema_id, location)?;
-        validate_config_key_text(key).map_err(|message| invalid(location, schema_id, message))?;
-        if !seen.insert(key.to_string()) {
-            return Err(DocumentError::DuplicateId {
-                location: location.to_string(),
-                kind: IdKind::Config,
-                id: key.to_string(),
-            });
-        }
-        keys.push(key.to_string());
-    }
-    Ok(ConfigPlacement {
-        post_include_keys: keys,
-    })
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RetroarchDistribution {
-    pub name: String,
-    pub release: String,
-    pub metadata: DistributionMetadata,
-    pub exec: String,
-    pub base_config: String,
-    pub config: Vec<OptionDef>,
-    pub config_placement: Option<ConfigPlacement>,
-}
-
-impl RetroarchDistribution {
-    pub fn from_json(value: &Json) -> Result<Self, DocumentError> {
-        Self::parse_at(value, "<json>")
-    }
-
-    pub(crate) fn parse_at(value: &Json, location: &str) -> Result<Self, DocumentError> {
-        let kind = DocumentKind::RetroarchDistribution;
-        let schema_id = kind.schema_id();
-        check_document_header(value, kind, location)?;
-        let object = object_value(value, "document", schema_id, location)?;
-        let name = string_field(object, "name", schema_id, location)?.to_string();
-        let release = string_field(object, "release", schema_id, location)?.to_string();
-        let metadata_value = object
-            .get("metadata")
-            .ok_or_else(|| invalid(location, schema_id, "missing field \"metadata\""))?;
-        let metadata_object = object_value(metadata_value, "metadata", schema_id, location)?;
-        let metadata = DistributionMetadata {
-            distribution_name: string_field(
-                metadata_object,
-                "distributionName",
-                schema_id,
-                location,
-            )?
-            .to_string(),
-            semver: optional_string_field(metadata_object, "semver", schema_id, location)?,
-            released_at: optional_string_field(metadata_object, "releasedAt", schema_id, location)?,
-            git_repo: optional_string_field(metadata_object, "gitRepo", schema_id, location)?,
-            git_commit_sha1: optional_string_field(
-                metadata_object,
-                "gitCommitSha1",
-                schema_id,
-                location,
-            )?,
-        };
-        let exec = string_field(object, "exec", schema_id, location)?.to_string();
-        let base_config = string_field(object, "baseConfig", schema_id, location)?.to_string();
-        let config_value = object
-            .get("config")
-            .ok_or_else(|| invalid(location, schema_id, "missing field \"config\""))?;
-        let config =
-            parse_option_defs(config_value, "config", schema_id, location, IdKind::Config)?;
-        let config_placement = match object.get("configPlacement") {
-            None => None,
-            Some(value) => Some(parse_config_placement(value, schema_id, location)?),
-        };
-        Ok(RetroarchDistribution {
-            name,
-            release,
-            metadata,
-            exec,
-            base_config,
-            config,
-            config_placement,
-        })
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CoreMetadata {
-    pub display_name: String,
-    pub corename: Option<String>,
-    pub license: Option<String>,
-    pub authors: Option<Vec<String>>,
-    pub description: Option<String>,
-    pub git_repo: Option<String>,
-    pub git_commit_sha1: Option<String>,
-}
-
-impl CoreMetadata {
-    pub(crate) fn to_json(&self) -> Json {
-        let mut object = Json::object();
-        object.insert("displayName", Json::String(self.display_name.clone()));
-        if let Some(corename) = &self.corename {
-            object.insert("corename", Json::String(corename.clone()));
-        }
-        if let Some(license) = &self.license {
-            object.insert("license", Json::String(license.clone()));
-        }
-        if let Some(authors) = &self.authors {
-            object.insert(
-                "authors",
-                Json::Array(authors.iter().cloned().map(Json::String).collect()),
-            );
-        }
-        if let Some(description) = &self.description {
-            object.insert("description", Json::String(description.clone()));
-        }
-        if let Some(git_repo) = &self.git_repo {
-            object.insert("gitRepo", Json::String(git_repo.clone()));
-        }
-        if let Some(git_commit_sha1) = &self.git_commit_sha1 {
-            object.insert("gitCommitSha1", Json::String(git_commit_sha1.clone()));
-        }
-        object
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CoreFlavor {
-    pub library: String,
-    pub libretro_directory: Option<String>,
-}
-
-impl CoreFlavor {
-    pub(crate) fn to_json(&self) -> Json {
-        let mut object = Json::object();
-        object.insert("library", Json::String(self.library.clone()));
-        if let Some(libretro_directory) = &self.libretro_directory {
-            object.insert(
-                "libretroDirectory",
-                Json::String(libretro_directory.clone()),
-            );
-        }
-        object
-    }
-}
-
-fn parse_core_flavors(
-    value: &Json,
-    schema_id: &str,
-    location: &str,
-) -> Result<BTreeMap<String, CoreFlavor>, DocumentError> {
-    let object = object_value(value, "flavors", schema_id, location)?;
-    let mut flavors = BTreeMap::new();
-    for (flavor_id, flavor_value) in object {
-        if flavor_id.is_empty() {
-            return Err(invalid(
-                location,
-                schema_id,
-                "flavors key must not be empty",
-            ));
-        }
-        let flavor_object = object_value(
-            flavor_value,
-            &format!("flavors.{}", flavor_id),
-            schema_id,
-            location,
-        )?;
-        let library = string_field(flavor_object, "library", schema_id, location)?.to_string();
-        let libretro_directory =
-            optional_string_field(flavor_object, "libretroDirectory", schema_id, location)?;
-        flavors.insert(
-            flavor_id.clone(),
-            CoreFlavor {
-                library,
-                libretro_directory,
-            },
-        );
-    }
-    Ok(flavors)
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RetroarchCore {
-    pub name: String,
-    pub release: String,
-    pub metadata: CoreMetadata,
-    pub library: String,
-    pub engine: Option<String>,
-    pub flavors: Option<BTreeMap<String, CoreFlavor>>,
-    pub supported_extensions: Vec<String>,
-    pub options: Vec<OptionDef>,
-}
-
-impl RetroarchCore {
-    pub fn from_json(value: &Json) -> Result<Self, DocumentError> {
-        Self::parse_at(value, "<json>")
-    }
-
-    pub(crate) fn parse_at(value: &Json, location: &str) -> Result<Self, DocumentError> {
-        let kind = DocumentKind::RetroarchCore;
-        let schema_id = kind.schema_id();
-        check_document_header(value, kind, location)?;
-        let object = object_value(value, "document", schema_id, location)?;
-        let name = string_field(object, "name", schema_id, location)?.to_string();
-        let release = string_field(object, "release", schema_id, location)?.to_string();
-        let metadata_value = object
-            .get("metadata")
-            .ok_or_else(|| invalid(location, schema_id, "missing field \"metadata\""))?;
-        let metadata_object = object_value(metadata_value, "metadata", schema_id, location)?;
-        let authors = match metadata_object.get("authors") {
-            None => None,
-            Some(value) => Some(string_array(
-                value,
-                "metadata.authors",
-                schema_id,
-                location,
-            )?),
-        };
-        let metadata = CoreMetadata {
-            display_name: string_field(metadata_object, "displayName", schema_id, location)?
-                .to_string(),
-            corename: optional_string_field(metadata_object, "corename", schema_id, location)?,
-            license: optional_string_field(metadata_object, "license", schema_id, location)?,
-            authors,
-            description: optional_string_field(
-                metadata_object,
-                "description",
-                schema_id,
-                location,
-            )?,
-            git_repo: optional_string_field(metadata_object, "gitRepo", schema_id, location)?,
-            git_commit_sha1: optional_string_field(
-                metadata_object,
-                "gitCommitSha1",
-                schema_id,
-                location,
-            )?,
-        };
-        let library = string_field(object, "library", schema_id, location)?.to_string();
-        let engine = optional_string_field(object, "engine", schema_id, location)?;
-        let flavors = match object.get("flavors") {
-            None => None,
-            Some(value) => Some(parse_core_flavors(value, schema_id, location)?),
-        };
-        let supported_extensions = match object.get("supportedExtensions") {
-            None => Vec::new(),
-            Some(value) => string_array(value, "supportedExtensions", schema_id, location)?,
-        };
-        let options_value = object
-            .get("options")
-            .ok_or_else(|| invalid(location, schema_id, "missing field \"options\""))?;
-        let options = parse_option_defs(
-            options_value,
-            "options",
-            schema_id,
-            location,
-            IdKind::Option,
-        )?;
-        Ok(RetroarchCore {
-            name,
-            release,
-            metadata,
-            library,
-            engine,
-            flavors,
-            supported_extensions,
-            options,
-        })
-    }
-
-    pub fn to_json(&self) -> Json {
-        let mut object = Json::object();
-        object.insert("schema", Json::String(RETROARCH_CORE_SCHEMA_ID.to_string()));
-        object.insert("version", Json::Number(SUPPORTED_DOCUMENT_VERSION));
-        object.insert("name", Json::String(self.name.clone()));
-        object.insert("release", Json::String(self.release.clone()));
-        object.insert("metadata", self.metadata.to_json());
-        object.insert("library", Json::String(self.library.clone()));
-        if let Some(engine) = &self.engine {
-            object.insert("engine", Json::String(engine.clone()));
-        }
-        if let Some(flavors) = &self.flavors {
-            let mut flavors_object = Json::object();
-            for (flavor_id, flavor) in flavors {
-                flavors_object.insert(flavor_id.clone(), flavor.to_json());
-            }
-            object.insert("flavors", flavors_object);
-        }
-        object.insert(
-            "supportedExtensions",
-            Json::Array(
-                self.supported_extensions
-                    .iter()
-                    .cloned()
-                    .map(Json::String)
-                    .collect(),
-            ),
-        );
-        object.insert(
-            "options",
-            Json::Array(self.options.iter().map(OptionDef::to_json).collect()),
-        );
-        object
-    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1375,7 +1034,7 @@ pub struct ChoiceSet {
     pub default: CatalogRef,
 }
 
-fn parse_choice_set(
+pub(crate) fn parse_choice_set(
     value: &Json,
     schema_id: &str,
     location: &str,
@@ -1411,133 +1070,6 @@ fn parse_choice_set(
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ConfigExposure {
-    pub exposed: Vec<String>,
-    pub fixed: BTreeMap<String, String>,
-}
-
-fn parse_config_exposure(
-    value: &Json,
-    schema_id: &str,
-    location: &str,
-) -> Result<ConfigExposure, DocumentError> {
-    let object = object_value(value, "config", schema_id, location)?;
-    let exposed_value = object
-        .get("exposed")
-        .ok_or_else(|| invalid(location, schema_id, "missing field \"exposed\""))?;
-    let mut exposed = Vec::new();
-    let mut exposed_keys = BTreeSet::new();
-    for item in array_value(exposed_value, "exposed", schema_id, location)? {
-        let key = string_value(item, "exposed key", schema_id, location)?.to_string();
-        if key.contains('.') {
-            return Err(invalid(
-                location,
-                schema_id,
-                format!("config key \"{}\" must not contain dots", key),
-            ));
-        }
-        if !exposed_keys.insert(key.clone()) {
-            return Err(DocumentError::DuplicateId {
-                location: location.to_string(),
-                kind: IdKind::Config,
-                id: key,
-            });
-        }
-        exposed.push(key);
-    }
-    let fixed_value = object
-        .get("fixed")
-        .ok_or_else(|| invalid(location, schema_id, "missing field \"fixed\""))?;
-    let fixed_object = object_value(fixed_value, "fixed", schema_id, location)?;
-    let mut fixed = BTreeMap::new();
-    for (key, item) in fixed_object {
-        if key.contains('.') {
-            return Err(invalid(
-                location,
-                schema_id,
-                format!("config key \"{}\" must not contain dots", key),
-            ));
-        }
-        if exposed_keys.contains(key) {
-            return Err(invalid(
-                location,
-                schema_id,
-                format!("config key \"{}\" is both exposed and fixed", key),
-            ));
-        }
-        let text = string_value(item, "fixed value", schema_id, location)?;
-        fixed.insert(key.clone(), text.to_string());
-    }
-    Ok(ConfigExposure { exposed, fixed })
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CoreChoices {
-    pub choices: Vec<CatalogRef>,
-    pub default: CatalogRef,
-    pub per_core: BTreeMap<String, ConfigExposure>,
-}
-
-fn parse_core_choices(
-    value: &Json,
-    schema_id: &str,
-    location: &str,
-) -> Result<CoreChoices, DocumentError> {
-    let object = object_value(value, "cores", schema_id, location)?;
-    let choices_value = object
-        .get("choices")
-        .ok_or_else(|| invalid(location, schema_id, "missing field \"choices\""))?;
-    let mut choices = Vec::new();
-    let mut choice_names = BTreeSet::new();
-    let mut seen = BTreeSet::new();
-    for choice in array_value(choices_value, "choices", schema_id, location)? {
-        let text = string_value(choice, "choice", schema_id, location)?;
-        let reference = parse_catalog_ref(text, schema_id, location)?;
-        if !seen.insert(reference.to_string()) {
-            return Err(invalid(
-                location,
-                schema_id,
-                format!("duplicate core choice ref \"{}\"", reference),
-            ));
-        }
-        choice_names.insert(reference.name.clone());
-        choices.push(reference);
-    }
-    let default_text = string_field(object, "default", schema_id, location)?;
-    let default = parse_catalog_ref(default_text, schema_id, location)?;
-    if !choices.iter().any(|choice| choice == &default) {
-        return Err(invalid(
-            location,
-            schema_id,
-            format!("default core ref \"{}\" is not listed in choices", default),
-        ));
-    }
-    let per_core_value = object
-        .get("perCore")
-        .ok_or_else(|| invalid(location, schema_id, "missing field \"perCore\""))?;
-    let per_core_object = object_value(per_core_value, "perCore", schema_id, location)?;
-    let mut per_core = BTreeMap::new();
-    for (name, exposure_value) in per_core_object {
-        if !choice_names.contains(name) {
-            return Err(invalid(
-                location,
-                schema_id,
-                format!("perCore names core \"{}\" which is not in choices", name),
-            ));
-        }
-        per_core.insert(
-            name.clone(),
-            parse_config_exposure(exposure_value, schema_id, location)?,
-        );
-    }
-    Ok(CoreChoices {
-        choices,
-        default,
-        per_core,
-    })
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SystemFileSlot {
     pub slot: String,
     pub link_name: String,
@@ -1546,7 +1078,7 @@ pub struct SystemFileSlot {
     pub default: Option<String>,
 }
 
-fn parse_system_file_slot(
+pub(crate) fn parse_system_file_slot(
     value: &Json,
     schema_id: &str,
     location: &str,
@@ -1762,7 +1294,7 @@ pub enum StdinPolicy {
     Null,
 }
 
-fn parse_launch_stdin(
+pub(crate) fn parse_launch_stdin(
     value: &Json,
     schema_id: &str,
     location: &str,
@@ -1784,86 +1316,6 @@ fn parse_launch_stdin(
             schema_id,
             format!("unknown launch stdin policy \"{}\"", other),
         )),
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RetroarchTemplate {
-    pub id: String,
-    pub system: String,
-    pub distribution: ChoiceSet,
-    pub config: ConfigExposure,
-    pub cores: CoreChoices,
-    pub system_files: Vec<SystemFileSlot>,
-    pub rules: Vec<Rule>,
-    pub launch_stdin: StdinPolicy,
-}
-
-impl RetroarchTemplate {
-    pub(crate) fn parse_at(
-        value: &Json,
-        location: &str,
-        grammar: &PathGrammar,
-    ) -> Result<Self, DocumentError> {
-        let kind = DocumentKind::RetroarchTemplate;
-        let schema_id = kind.schema_id();
-        check_document_header(value, kind, location)?;
-        let object = object_value(value, "document", schema_id, location)?;
-        let id = string_field(object, "id", schema_id, location)?.to_string();
-        if id.contains('@') {
-            return Err(invalid(
-                location,
-                schema_id,
-                format!("template id \"{}\" must not contain @", id),
-            ));
-        }
-        let system = string_field(object, "system", schema_id, location)?.to_string();
-        let distribution_value = object
-            .get("distribution")
-            .ok_or_else(|| invalid(location, schema_id, "missing field \"distribution\""))?;
-        let distribution = parse_choice_set(distribution_value, schema_id, location)?;
-        let config_value = object
-            .get("config")
-            .ok_or_else(|| invalid(location, schema_id, "missing field \"config\""))?;
-        let config = parse_config_exposure(config_value, schema_id, location)?;
-        let cores_value = object
-            .get("cores")
-            .ok_or_else(|| invalid(location, schema_id, "missing field \"cores\""))?;
-        let cores = parse_core_choices(cores_value, schema_id, location)?;
-        let system_files_value = object
-            .get("systemFiles")
-            .ok_or_else(|| invalid(location, schema_id, "missing field \"systemFiles\""))?;
-        let mut system_files = Vec::new();
-        let mut slots = BTreeSet::new();
-        for slot_value in array_value(system_files_value, "systemFiles", schema_id, location)? {
-            let slot = parse_system_file_slot(slot_value, schema_id, location)?;
-            if !slots.insert(slot.slot.clone()) {
-                return Err(DocumentError::DuplicateId {
-                    location: location.to_string(),
-                    kind: IdKind::SystemFileSlot,
-                    id: slot.slot.clone(),
-                });
-            }
-            system_files.push(slot);
-        }
-        let rules_value = object
-            .get("rules")
-            .ok_or_else(|| invalid(location, schema_id, "missing field \"rules\""))?;
-        let rules = parse_rules(rules_value, schema_id, location, grammar)?;
-        let launch_stdin = match object.get("launch") {
-            None => StdinPolicy::Inherit,
-            Some(value) => parse_launch_stdin(value, schema_id, location)?,
-        };
-        Ok(RetroarchTemplate {
-            id,
-            system,
-            distribution,
-            config,
-            cores,
-            system_files,
-            rules,
-            launch_stdin,
-        })
     }
 }
 
