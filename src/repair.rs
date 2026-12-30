@@ -1,7 +1,8 @@
 //! Repair of a candidate sparse preset selection.
 
 use crate::document::{Preset, SelectionValue};
-use crate::evaluation::{validate_preset, EvaluationError, Fix, ValidationReport};
+use crate::evaluation::{validate_preset, EvaluationError, ValidationReport};
+use crate::plugin::Fix;
 use crate::root::Root;
 
 use std::collections::BTreeMap;

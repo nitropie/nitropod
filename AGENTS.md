@@ -11,14 +11,37 @@ The crate lives at the repository root: `Cargo.toml`, `Cargo.lock`, `src/`,
 
 - `src/lib.rs` is the library facade. `src/main.rs` is a thin binary that parses
   process arguments, calls `nitropod::run_cli` and exits with its result.
-- Top-level modules are `cli`, `document`, `evaluation`, `generic`, `handler`,
-  `json`, `launch`, `protocol`, `repair`, `retroarch`, `root` and `schema`.
-  They form an acyclic dependency graph: `json`, `schema` and `document` are
-  the bottom layer; `root` loads documents; `evaluation`, `repair` and the
-  generic/RetroArch handlers consume them; `protocol`, `launch` and `cli`
-  compose the outward interfaces.
-- A module may import only modules below it or its own submodules. Do not add
-  a cycle between top-level modules or between sibling submodules.
+- Modules form six layers. A module may import only modules in a lower layer
+  or its own submodules; do not add a cycle between modules.
+  1. `json` and `schema`: the JSON model and the validator with the core
+     schema table.
+  2. `document` and `game`: core documents (catalog references, aliases,
+     system files, tools, rules, system indexes, presets, presentation) and
+     game manifests. `document` also defines the engine-neutral selection
+     path, which is parsed against a grammar the caller supplies, and the
+     document and catalog reference kinds that plugins fill in.
+  3. `plugin`: the engine-neutral contract that plugins implement and the core
+     consumes. It holds `CatalogView` (catalog lookups, alias resolution,
+     system files and tools; `Root` implements it and plugins never see
+     `Root`), the path grammar and kind types that layer 2 defines, the
+     evaluation model
+     (`EffectiveConfig`, `Problem`, `ProblemKind`, `Fix`, `ResolvedSelection`),
+     the option row types and the handler types (`Handler`, `LaunchPlan`,
+     `LaunchFile`, `LaunchLink`, `HandlerError`).
+  4. `plugins::<engine>` submodules: each engine plugin (`retroarch`,
+     `generic`, `ioquake3`, `yquake2`) imports only layers 1-3.
+  5. `plugins` (`src/plugins/mod.rs`): the registry. It holds the `Plugin`
+     enum, the path grammar and catalog kinds the plugins declare, schema and
+     document kind lookup and the handler dispatch. It is the only
+     engine-neutral file that names engines.
+  6. `root`, `evaluation`, `repair`, `protocol`, `launch` and `cli`:
+     orchestration through the registry only.
+- A plugin importing a sibling plugin or a layer 6 module, and a layer 6
+  module importing a plugin directly, is a review rejection.
+- `hack/check-plugin-boundary.sh` enforces the naming side of the rule: an
+  engine or RetroArch core specialization token outside its plugin directory
+  fails unless the file is listed in `hack/plugin-boundary-allowlist.txt`.
+  Moves remove entries from that list; do not add new ones.
 - There is no `utils` or `helpers` module. A helper belongs in the module that
   uses it; a helper used by several modules moves to the lowest module all of
   them may import.
@@ -36,8 +59,12 @@ change explicitly updates the contract.
 
 ## Tests
 
-- `devenv test` runs the repository checks, `cargo test` and
-  `cargo build --release`.
+- `devenv test` runs the repository checks (including `check-plugin-boundary`
+  and its own test), `cargo test` and `cargo build --release`.
+- Engine-only integration tests live in one crate per plugin at
+  `tests/plugins/<plugin>/main.rs`, declared as a `[[test]]` target in
+  `Cargo.toml`. Plugin crates reuse `tests/support` through a `#[path]` module.
+  Cross-plugin tests stay in `tests/`.
 - Keep tests deterministic and offline. Use the support helpers in `tests/`
   for temporary directories and JSON fixtures.
 - Test-only code stays behind `#[cfg(test)]` or under `tests/` and must never

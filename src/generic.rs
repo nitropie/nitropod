@@ -1,20 +1,21 @@
 //! Generic handler composition.
 
-use crate::document::{Action, GenericTemplate, SelectionValue, StdinPolicy};
-use crate::evaluation::EffectiveConfig;
-use crate::handler::{Handler, HandlerError, LaunchPlan};
-use crate::root::{Root, TemplateRef};
+use crate::document::{
+    Action, GenericExecutable, GenericTemplate, SelectionValue, StdinPolicy, Tool,
+};
+use crate::plugin::{CatalogView, EffectiveConfig, Handler, HandlerError, LaunchPlan};
+use crate::root::TemplateRef;
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
 pub struct GenericHandler;
 
-impl Handler for GenericHandler {
+impl<'a> Handler<TemplateRef<'a>> for GenericHandler {
     fn compose(
         &self,
-        root: &Root,
-        template: TemplateRef<'_>,
+        catalog: &dyn CatalogView,
+        template: TemplateRef<'a>,
         effective: &EffectiveConfig,
         content: &Path,
         _launch_dir: &Path,
@@ -24,12 +25,12 @@ impl Handler for GenericHandler {
                 "generic handler requires a generic template",
             ));
         };
-        compose_generic(root, template, effective, content)
+        compose_generic(catalog, template, effective, content)
     }
 }
 
 fn compose_generic(
-    root: &Root,
+    catalog: &dyn CatalogView,
     template: &GenericTemplate,
     effective: &EffectiveConfig,
     content: &Path,
@@ -40,8 +41,8 @@ fn compose_generic(
     let executable_selection = effective.executable.as_ref().ok_or_else(|| {
         HandlerError::config("effective configuration has no selected executable")
     })?;
-    let executable = root
-        .resolve_executable(&executable_selection.reference)
+    let executable = catalog
+        .resolve::<GenericExecutable>(&executable_selection.reference)
         .map_err(|error| {
             HandlerError::config(format!(
                 "cannot resolve selected executable \"{}\": {}",
@@ -68,12 +69,14 @@ fn compose_generic(
         for action in actions {
             match action {
                 Action::WrapWith { tool } => {
-                    let resolved = root.resolve_tool(&tool.to_string()).map_err(|error| {
-                        HandlerError::config(format!(
-                            "required tool \"{}\" is unavailable: {}",
-                            tool, error
-                        ))
-                    })?;
+                    let resolved = catalog
+                        .resolve::<Tool>(&tool.to_string())
+                        .map_err(|error| {
+                            HandlerError::config(format!(
+                                "required tool \"{}\" is unavailable: {}",
+                                tool, error
+                            ))
+                        })?;
                     prefix_args.insert(0, program);
                     program = resolved.exec.clone();
                 }

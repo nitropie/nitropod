@@ -1,13 +1,12 @@
 //! Shared template parsing, validation, and video-option helpers for standalone engine handlers.
 
 use crate::document::{
-    invalid, object_value, parse_rules, parse_template_options, string_field, DocumentError, Rule,
-    SelectionValue, TemplateOption, SUPPORTED_DOCUMENT_VERSION,
+    invalid, object_value, parse_rules, parse_template_options, string_field, DocumentError,
+    PathGrammar, Rule, SelectionValue, TemplateOption, SUPPORTED_DOCUMENT_VERSION,
 };
-use crate::evaluation::EffectiveConfig;
 use crate::game::content_directory_basename;
-use crate::handler::HandlerError;
 use crate::json::Json;
+use crate::plugin::{EffectiveConfig, HandlerError};
 use crate::schema;
 
 use std::collections::BTreeMap;
@@ -31,6 +30,7 @@ pub(crate) fn parse_standalone_template<'a>(
     value: &'a Json,
     schema_id: &str,
     location: &str,
+    grammar: &PathGrammar,
 ) -> Result<ParsedStandaloneHeader<'a>, DocumentError> {
     let object = object_value(value, "document", schema_id, location)?;
     let found_schema = string_field(object, "schema", schema_id, location)?;
@@ -85,7 +85,7 @@ pub(crate) fn parse_standalone_template<'a>(
     let rules_value = object
         .get("rules")
         .ok_or_else(|| invalid(location, schema_id, "missing field \"rules\""))?;
-    let rules = parse_rules(rules_value, schema_id, location)?;
+    let rules = parse_rules(rules_value, schema_id, location, grammar)?;
     Ok(ParsedStandaloneHeader {
         id,
         system,

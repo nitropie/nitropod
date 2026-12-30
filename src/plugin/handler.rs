@@ -1,9 +1,8 @@
 //! Handler seam for composing a launch plan from a validated effective configuration.
 
+use super::{CatalogView, EffectiveConfig};
 use crate::document::StdinPolicy;
-use crate::evaluation::EffectiveConfig;
 use crate::game::GameManifest;
-use crate::root::{Root, TemplateRef};
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -74,11 +73,11 @@ impl fmt::Display for HandlerError {
 
 impl std::error::Error for HandlerError {}
 
-pub trait Handler {
+pub trait Handler<T> {
     fn compose(
         &self,
-        root: &Root,
-        template: TemplateRef<'_>,
+        catalog: &dyn CatalogView,
+        template: T,
         effective: &EffectiveConfig,
         content: &Path,
         launch_dir: &Path,
@@ -86,21 +85,12 @@ pub trait Handler {
 
     fn compose_for_game(
         &self,
-        root: &Root,
-        template: TemplateRef<'_>,
+        catalog: &dyn CatalogView,
+        template: T,
         effective: &EffectiveConfig,
         game: &GameManifest,
         launch_dir: &Path,
     ) -> Result<LaunchPlan, HandlerError> {
-        self.compose(root, template, effective, &game.content, launch_dir)
-    }
-}
-
-pub fn handler_for(template: TemplateRef<'_>) -> &'static dyn Handler {
-    match template {
-        TemplateRef::Retroarch(_) => &crate::retroarch::RetroarchHandler,
-        TemplateRef::Generic(_) => &crate::generic::GenericHandler,
-        TemplateRef::Yquake2(_) => &crate::yquake2::Yquake2Handler,
-        TemplateRef::Ioquake3(_) => &crate::ioquake3::Ioquake3Handler,
+        self.compose(catalog, template, effective, &game.content, launch_dir)
     }
 }

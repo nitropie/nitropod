@@ -2,15 +2,18 @@
 
 use crate::document::{
     self, Action, Aliases, CatalogRef, Condition, ConfigExposure, DocumentError, DocumentKind,
-    GenericExecutable, GenericTemplate, IdKind, OptionDef, Presentation, Preset, RefKind,
-    RetroarchCore, RetroarchDistribution, RetroarchTemplate, Rule, RuleConsequence, SelectionPath,
-    SelectionValue, SystemFile, SystemIndex, Tool, GENERIC_TEMPLATE_SCHEMA_ID, PRESET_SCHEMA_ID,
-    RETROARCH_TEMPLATE_SCHEMA_ID, SYSTEM_SCHEMA_ID,
+    GenericExecutable, GenericTemplate, IdKind, OptionDef, PathGrammar, Presentation, Preset,
+    RefKind, RetroarchCore, RetroarchDistribution, RetroarchTemplate, Rule, RuleConsequence,
+    SelectionPath, SelectionValue, SystemFile, SystemIndex, Tool, GENERIC_TEMPLATE_SCHEMA_ID,
+    PRESET_SCHEMA_ID, RETROARCH_TEMPLATE_SCHEMA_ID, SYSTEM_SCHEMA_ID,
 };
 use crate::ioquake3::{Ioquake3Template, IOQUAKE3_TEMPLATE_SCHEMA_ID};
 use crate::json::{self, Json};
+use crate::plugin::CatalogView;
+use crate::plugins;
 use crate::yquake2::{Yquake2Template, YQUAKE2_TEMPLATE_SCHEMA_ID};
 
+use std::any::Any;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -42,12 +45,13 @@ impl StandaloneTemplate {
         schema_id: &str,
         value: &Json,
         location: &str,
+        grammar: &PathGrammar,
     ) -> Result<Option<Self>, DocumentError> {
         match schema_id {
-            YQUAKE2_TEMPLATE_SCHEMA_ID => Yquake2Template::parse_at(value, location)
+            YQUAKE2_TEMPLATE_SCHEMA_ID => Yquake2Template::parse_at(value, location, grammar)
                 .map(StandaloneTemplate::Yquake2)
                 .map(Some),
-            IOQUAKE3_TEMPLATE_SCHEMA_ID => Ioquake3Template::parse_at(value, location)
+            IOQUAKE3_TEMPLATE_SCHEMA_ID => Ioquake3Template::parse_at(value, location, grammar)
                 .map(StandaloneTemplate::Ioquake3)
                 .map(Some),
             _ => Ok(None),
@@ -243,6 +247,7 @@ fn parse_root_document(
     value: &Json,
     parsed: &mut ParsedDocuments,
     seen: &mut BTreeMap<&'static str, BTreeMap<String, String>>,
+    grammar: &PathGrammar,
 ) -> Result<(), DocumentError> {
     let object = value
         .as_object()
@@ -261,7 +266,9 @@ fn parse_root_document(
             })
         }
     };
-    if let Some(document) = StandaloneTemplate::parse_if_standalone(&schema_id, value, relative)? {
+    if let Some(document) =
+        StandaloneTemplate::parse_if_standalone(&schema_id, value, relative, grammar)?
+    {
         let id = document.id().to_string();
         return push_document(
             &mut parsed.standalone_templates,
@@ -368,7 +375,7 @@ fn parse_root_document(
             )
         }
         DocumentKind::RetroarchTemplate => {
-            let document = RetroarchTemplate::parse_at(value, &location)?;
+            let document = RetroarchTemplate::parse_at(value, &location, grammar)?;
             let id = document.id.clone();
             push_document(
                 &mut parsed.retroarch_templates,
@@ -380,7 +387,7 @@ fn parse_root_document(
             )
         }
         DocumentKind::GenericTemplate => {
-            let document = GenericTemplate::parse_at(value, &location)?;
+            let document = GenericTemplate::parse_at(value, &location, grammar)?;
             let id = document.id.clone();
             push_document(
                 &mut parsed.generic_templates,
@@ -404,7 +411,7 @@ fn parse_root_document(
             )
         }
         DocumentKind::Preset => {
-            let document = Preset::parse_at(value, &location)?;
+            let document = Preset::parse_at(value, &location, grammar)?;
             let id = document.uuid.clone();
             push_document(
                 &mut parsed.presets,
@@ -416,7 +423,7 @@ fn parse_root_document(
             )
         }
         DocumentKind::Presentation => {
-            let document = Presentation::parse_at(value, &location)?;
+            let document = Presentation::parse_at(value, &location, grammar)?;
             let id = document.template.clone();
             push_document(
                 &mut parsed.presentations,
@@ -427,6 +434,10 @@ fn parse_root_document(
                 IdKind::Presentation,
             )
         }
+        _ => Err(DocumentError::UnknownSchemaId {
+            location: relative.to_string(),
+            schema: schema_id,
+        }),
     }
 }
 
@@ -499,7 +510,7 @@ fn validate_rule_core_option(
     path: &str,
     equals: Option<&str>,
 ) -> Result<(), DocumentError> {
-    let parsed = SelectionPath::parse(path).map_err(|error| {
+    let parsed = SelectionPath::parse(path, &plugins::path_grammar()).map_err(|error| {
         invalid_retroarch_template(
             location,
             format!(
@@ -508,13 +519,16 @@ fn validate_rule_core_option(
             ),
         )
     })?;
-    let SelectionPath::CoreOption { core, key } = parsed else {
+    if parsed.head() != "coreOptions" {
+        return Ok(());
+    }
+    let [core, key] = parsed.args() else {
         return Ok(());
     };
     let comparison = equals
         .map(|value| format!(" with value \"{}\"", value))
         .unwrap_or_default();
-    let Some(cores) = resolved_cores.get(&core) else {
+    let Some(cores) = resolved_cores.get(core) else {
         return Err(invalid_retroarch_template(
             location,
             format!(
@@ -524,7 +538,7 @@ fn validate_rule_core_option(
         ));
     };
     for resolved_core in cores {
-        let Some(option) = core_option(resolved_core, &key) else {
+        let Some(option) = core_option(resolved_core, key) else {
             return Err(invalid_retroarch_template(
                 location,
                 format!(
@@ -618,6 +632,7 @@ impl Root {
             alias_docs: Vec::new(),
         };
         let mut seen: BTreeMap<&'static str, BTreeMap<String, String>> = BTreeMap::new();
+        let grammar = plugins::path_grammar();
         for (relative, path) in files {
             let text = fs::read_to_string(&path).map_err(|error| DocumentError::Io {
                 path: path.display().to_string(),
@@ -628,7 +643,7 @@ impl Root {
                 schema: "<unknown>".to_string(),
                 message: format!("invalid JSON: {}", message),
             })?;
-            parse_root_document(&relative, &value, &mut parsed, &mut seen)?;
+            parse_root_document(&relative, &value, &mut parsed, &mut seen, &grammar)?;
         }
 
         let locations = SourceLocations {
@@ -757,7 +772,7 @@ impl Root {
             RefKind::Core => Some(&self.aliases.cores),
             RefKind::Executable => Some(&self.aliases.executables),
             RefKind::Tool => Some(&self.aliases.tools),
-            RefKind::SystemFile | RefKind::Template | RefKind::Preset => None,
+            _ => None,
         }
     }
 
@@ -804,7 +819,7 @@ impl Root {
             RefKind::Core => self.cores.contains_key(&key),
             RefKind::Executable => self.executables.contains_key(&key),
             RefKind::Tool => self.tools.contains_key(&key),
-            RefKind::SystemFile | RefKind::Template | RefKind::Preset => false,
+            _ => false,
         }
     }
 
@@ -1007,6 +1022,7 @@ impl Root {
     }
 
     fn validate_presets(&self, locations: &SourceLocations) -> Result<(), DocumentError> {
+        let grammar = plugins::path_grammar();
         for (uuid, preset) in &self.presets {
             let location = locations.presets.get(uuid).cloned().unwrap_or_default();
             if self.template(&preset.template).is_none() {
@@ -1017,14 +1033,15 @@ impl Root {
                 });
             }
             for (path, value) in &preset.selection {
-                let parsed =
-                    SelectionPath::parse(path).map_err(|error| DocumentError::InvalidDocument {
+                let parsed = SelectionPath::parse(path, &grammar).map_err(|error| {
+                    DocumentError::InvalidDocument {
                         location: location.clone(),
                         schema: PRESET_SCHEMA_ID.to_string(),
                         message: error,
-                    })?;
-                match (parsed, value) {
-                    (SelectionPath::Distribution, SelectionValue::Value(text)) => {
+                    }
+                })?;
+                match (parsed.head(), value) {
+                    ("distribution", SelectionValue::Value(text)) => {
                         let reference = CatalogRef::parse(text).map_err(|error| {
                             DocumentError::InvalidDocument {
                                 location: location.clone(),
@@ -1034,7 +1051,7 @@ impl Root {
                         })?;
                         self.require_catalog_ref(RefKind::Distribution, &reference, &location)?;
                     }
-                    (SelectionPath::Core, SelectionValue::Value(text)) => {
+                    ("core", SelectionValue::Value(text)) => {
                         let reference = CatalogRef::parse(text).map_err(|error| {
                             DocumentError::InvalidDocument {
                                 location: location.clone(),
@@ -1044,7 +1061,7 @@ impl Root {
                         })?;
                         self.require_catalog_ref(RefKind::Core, &reference, &location)?;
                     }
-                    (SelectionPath::Executable, SelectionValue::Value(text)) => {
+                    ("executable", SelectionValue::Value(text)) => {
                         let reference = CatalogRef::parse(text).map_err(|error| {
                             DocumentError::InvalidDocument {
                                 location: location.clone(),
@@ -1054,7 +1071,7 @@ impl Root {
                         })?;
                         self.require_catalog_ref(RefKind::Executable, &reference, &location)?;
                     }
-                    (SelectionPath::SystemFile(_), SelectionValue::Value(id)) => {
+                    (_, SelectionValue::Value(id)) if parsed.is_system_file() => {
                         if !self.system_files.contains_key(id) {
                             return Err(DocumentError::UnknownRef {
                                 location,
@@ -1063,7 +1080,7 @@ impl Root {
                             });
                         }
                     }
-                    (SelectionPath::SystemFile(_), SelectionValue::Null) => {}
+                    (_, SelectionValue::Null) if parsed.is_system_file() => {}
                     (_, SelectionValue::Null) => {
                         return Err(DocumentError::InvalidDocument {
                             location,
@@ -1185,13 +1202,10 @@ impl Root {
     }
 
     fn parse_request_ref(reference: &str, kind: RefKind) -> Result<CatalogRef, DocumentError> {
-        let schema = match kind {
-            RefKind::Distribution => document::RETROARCH_DISTRIBUTION_SCHEMA_ID,
-            RefKind::Core => document::RETROARCH_CORE_SCHEMA_ID,
-            RefKind::Executable => document::GENERIC_EXECUTABLE_SCHEMA_ID,
-            RefKind::Tool => document::TOOL_SCHEMA_ID,
-            RefKind::SystemFile | RefKind::Template | RefKind::Preset => GENERIC_TEMPLATE_SCHEMA_ID,
-        };
+        let schema = plugins::catalog_kinds()
+            .iter()
+            .find(|declared| declared.kind == kind)
+            .map_or(GENERIC_TEMPLATE_SCHEMA_ID, |declared| declared.schema_id);
         CatalogRef::parse(reference).map_err(|message| DocumentError::InvalidDocument {
             location: "<resolve>".to_string(),
             schema: schema.to_string(),
@@ -1268,5 +1282,60 @@ impl Root {
                 kind: RefKind::Tool,
                 reference: reference.to_string(),
             })
+    }
+}
+
+impl CatalogView for Root {
+    fn system_file(&self, id: &str) -> Option<&SystemFile> {
+        Root::system_file(self, id)
+    }
+
+    fn catalog_entry(&self, kind: RefKind, name: &str, release: &str) -> Option<&dyn Any> {
+        let key = (name.to_string(), release.to_string());
+        match kind {
+            RefKind::Distribution => self
+                .distributions
+                .get(&key)
+                .map(|document| document as &dyn Any),
+            RefKind::Core => self.cores.get(&key).map(|document| document as &dyn Any),
+            RefKind::Executable => self
+                .executables
+                .get(&key)
+                .map(|document| document as &dyn Any),
+            RefKind::Tool => self.tools.get(&key).map(|document| document as &dyn Any),
+            _ => None,
+        }
+    }
+
+    fn catalog_document(&self, kind: RefKind, reference: &str) -> Result<&dyn Any, DocumentError> {
+        match kind {
+            RefKind::Distribution => self
+                .resolve_distribution(reference)
+                .map(|document| document as &dyn Any),
+            RefKind::Core => self
+                .resolve_core(reference)
+                .map(|document| document as &dyn Any),
+            RefKind::Executable => self
+                .resolve_executable(reference)
+                .map(|document| document as &dyn Any),
+            RefKind::Tool => self
+                .resolve_tool(reference)
+                .map(|document| document as &dyn Any),
+            _ => Err(DocumentError::UnknownRef {
+                location: "<resolve>".to_string(),
+                kind,
+                reference: reference.to_string(),
+            }),
+        }
+    }
+
+    fn resolve_release(
+        &self,
+        kind: RefKind,
+        name: &str,
+        selector: &str,
+        location: &str,
+    ) -> Result<String, DocumentError> {
+        self.resolve_name_at(kind, name, selector, location)
     }
 }

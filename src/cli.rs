@@ -1,12 +1,13 @@
 //! Command-line protocol v2 implementation.
 
 use crate::evaluation::{
-    evaluate, validate_candidate, CandidatePreset, EvaluationError, Problem, ValidationStatus,
+    evaluate, validate_candidate, CandidatePreset, EvaluationError, ValidationStatus,
 };
 use crate::game;
-use crate::handler::{handler_for, HandlerError};
 use crate::json::Json;
 use crate::launch::{LaunchError, LaunchRuntime};
+use crate::plugin::{HandlerError, Problem};
+use crate::plugins::handler_for;
 use crate::probe::{self, InputKind, ProbeError};
 use crate::protocol;
 use crate::root::Root;

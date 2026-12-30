@@ -6,10 +6,11 @@ pub(crate) mod engines;
 pub mod evaluation;
 pub mod game;
 pub mod generic;
-pub mod handler;
 pub mod ioquake3;
 pub mod json;
 pub mod launch;
+pub mod plugin;
+pub(crate) mod plugins;
 mod probe;
 pub mod protocol;
 pub mod repair;
@@ -34,18 +35,21 @@ pub use document::{
 };
 pub use evaluation::{
     evaluate, validate_candidate, validate_preset, validate_preset_json, CandidatePreset,
-    EffectiveConfig, Evaluation, EvaluationError, Fix, Problem, ProblemKind, ResolvedSelection,
-    RuleViolation, ValidationReport, ValidationStatus,
+    Evaluation, EvaluationError, RuleViolation, ValidationReport, ValidationStatus,
 };
 pub use game::{
     is_game_manifest, load_game_manifest, parse_game_manifest, GameError, GameManifest,
     GAME_SCHEMA_ID,
 };
 pub use generic::GenericHandler;
-pub use handler::{handler_for, Handler, HandlerError, LaunchFile, LaunchLink, LaunchPlan};
 pub use ioquake3::{Ioquake3Handler, Ioquake3Template, IOQUAKE3_TEMPLATE_SCHEMA_ID};
 pub use json::Json;
 pub use launch::{build_argv, LaunchError, LaunchRuntime};
+pub use plugin::{
+    CatalogView, EffectiveConfig, Fix, Handler, HandlerError, LaunchFile, LaunchLink, LaunchPlan,
+    Problem, ProblemKind, ResolvedSelection,
+};
+pub use plugins::handler_for;
 pub use probe::{merge_core, ProbeError};
 pub use protocol::{options_document, presets_document, repair_document, validate_document};
 pub use repair::{repair_preset, RepairResult};

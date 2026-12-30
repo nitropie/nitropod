@@ -4,7 +4,7 @@ use crate::engines::{
     RetroarchCoreSpecialization, RetroarchSpecializationContext, RetroarchSpecializationOutput,
 };
 use crate::game::{check_existing_confinement, confined_path};
-use crate::handler::{HandlerError, LaunchFile};
+use crate::plugin::{HandlerError, LaunchFile};
 
 pub(crate) struct PrboomSpecialization;
 

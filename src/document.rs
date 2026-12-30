@@ -6,6 +6,14 @@ use crate::schema;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+mod kinds;
+mod path;
+
+pub(crate) use kinds::{CatalogKind, CORE_CATALOG_KINDS};
+pub use kinds::{DocumentKind, RefKind};
+pub use path::SelectionPath;
+pub(crate) use path::{PathGrammar, PathRule, CORE_PATH_RULES};
+
 pub const RETROARCH_DISTRIBUTION_SCHEMA_ID: &str = "nitropod.retroarch.distribution";
 pub const RETROARCH_CORE_SCHEMA_ID: &str = "nitropod.retroarch.core";
 pub const ALIASES_SCHEMA_ID: &str = "nitropod.aliases";
@@ -19,100 +27,6 @@ pub const PRESET_SCHEMA_ID: &str = "nitropod.preset";
 pub const PRESENTATION_SCHEMA_ID: &str = "nitropod.presentation";
 
 pub const SUPPORTED_DOCUMENT_VERSION: i64 = 1;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DocumentKind {
-    RetroarchDistribution,
-    RetroarchCore,
-    Aliases,
-    SystemFiles,
-    Tool,
-    GenericExecutable,
-    RetroarchTemplate,
-    GenericTemplate,
-    System,
-    Preset,
-    Presentation,
-}
-
-impl DocumentKind {
-    pub const ALL: [DocumentKind; 11] = [
-        DocumentKind::RetroarchDistribution,
-        DocumentKind::RetroarchCore,
-        DocumentKind::Aliases,
-        DocumentKind::SystemFiles,
-        DocumentKind::Tool,
-        DocumentKind::GenericExecutable,
-        DocumentKind::RetroarchTemplate,
-        DocumentKind::GenericTemplate,
-        DocumentKind::System,
-        DocumentKind::Preset,
-        DocumentKind::Presentation,
-    ];
-
-    pub fn schema_id(self) -> &'static str {
-        match self {
-            DocumentKind::RetroarchDistribution => RETROARCH_DISTRIBUTION_SCHEMA_ID,
-            DocumentKind::RetroarchCore => RETROARCH_CORE_SCHEMA_ID,
-            DocumentKind::Aliases => ALIASES_SCHEMA_ID,
-            DocumentKind::SystemFiles => SYSTEM_FILES_SCHEMA_ID,
-            DocumentKind::Tool => TOOL_SCHEMA_ID,
-            DocumentKind::GenericExecutable => GENERIC_EXECUTABLE_SCHEMA_ID,
-            DocumentKind::RetroarchTemplate => RETROARCH_TEMPLATE_SCHEMA_ID,
-            DocumentKind::GenericTemplate => GENERIC_TEMPLATE_SCHEMA_ID,
-            DocumentKind::System => SYSTEM_SCHEMA_ID,
-            DocumentKind::Preset => PRESET_SCHEMA_ID,
-            DocumentKind::Presentation => PRESENTATION_SCHEMA_ID,
-        }
-    }
-
-    pub fn schema_name(self) -> &'static str {
-        match self {
-            DocumentKind::RetroarchDistribution => "retroarch-distribution",
-            DocumentKind::RetroarchCore => "retroarch-core",
-            DocumentKind::Aliases => "aliases",
-            DocumentKind::SystemFiles => "system-files",
-            DocumentKind::Tool => "tool",
-            DocumentKind::GenericExecutable => "generic-executable",
-            DocumentKind::RetroarchTemplate => "retroarch-template",
-            DocumentKind::GenericTemplate => "generic-template",
-            DocumentKind::System => "system",
-            DocumentKind::Preset => "preset",
-            DocumentKind::Presentation => "presentation",
-        }
-    }
-
-    pub fn from_schema_id(schema_id: &str) -> Option<Self> {
-        DocumentKind::ALL
-            .into_iter()
-            .find(|kind| kind.schema_id() == schema_id)
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum RefKind {
-    Distribution,
-    Core,
-    Executable,
-    Tool,
-    SystemFile,
-    Template,
-    Preset,
-}
-
-impl RefKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            RefKind::Distribution => "distribution",
-            RefKind::Core => "core",
-            RefKind::Executable => "executable",
-            RefKind::Tool => "tool",
-            RefKind::SystemFile => "system_file",
-            RefKind::Template => "template",
-            RefKind::Preset => "preset",
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IdKind {
@@ -1713,10 +1627,11 @@ fn parse_condition(
     value: &Json,
     schema_id: &str,
     location: &str,
+    grammar: &PathGrammar,
 ) -> Result<Condition, DocumentError> {
     let object = object_value(value, "condition", schema_id, location)?;
     let path = string_field(object, "path", schema_id, location)?.to_string();
-    SelectionPath::parse(&path).map_err(|error| {
+    SelectionPath::parse(&path, grammar).map_err(|error| {
         invalid(
             location,
             schema_id,
@@ -1748,11 +1663,12 @@ pub(crate) fn parse_rules(
     value: &Json,
     schema_id: &str,
     location: &str,
+    grammar: &PathGrammar,
 ) -> Result<Vec<Rule>, DocumentError> {
     let mut rules = Vec::new();
     let mut ids = BTreeSet::new();
     for rule_value in array_value(value, "rules", schema_id, location)? {
-        let rule = parse_rule(rule_value, schema_id, location)?;
+        let rule = parse_rule(rule_value, schema_id, location, grammar)?;
         if !ids.insert(rule.id.clone()) {
             return Err(DocumentError::DuplicateId {
                 location: location.to_string(),
@@ -1765,19 +1681,24 @@ pub(crate) fn parse_rules(
     Ok(rules)
 }
 
-fn parse_rule(value: &Json, schema_id: &str, location: &str) -> Result<Rule, DocumentError> {
+fn parse_rule(
+    value: &Json,
+    schema_id: &str,
+    location: &str,
+    grammar: &PathGrammar,
+) -> Result<Rule, DocumentError> {
     let object = object_value(value, "rule", schema_id, location)?;
     let id = string_field(object, "id", schema_id, location)?.to_string();
     let trigger_value = object
         .get("if")
         .ok_or_else(|| invalid(location, schema_id, "rule has no if condition"))?;
-    let trigger = parse_condition(trigger_value, schema_id, location)?;
+    let trigger = parse_condition(trigger_value, schema_id, location, grammar)?;
     let when = match object.get("when") {
         None => Vec::new(),
         Some(when_value) => {
             let mut conditions = Vec::new();
             for item in array_value(when_value, "rule when", schema_id, location)? {
-                conditions.push(parse_condition(item, schema_id, location)?);
+                conditions.push(parse_condition(item, schema_id, location, grammar)?);
             }
             conditions
         }
@@ -1787,7 +1708,7 @@ fn parse_rule(value: &Json, schema_id: &str, location: &str) -> Result<Rule, Doc
             let requires_object = object_value(requires_value, "requires", schema_id, location)?;
             match (requires_object.get("path"), requires_object.get("tool")) {
                 (Some(Json::String(path)), None) => {
-                    SelectionPath::parse(path).map_err(|error| {
+                    SelectionPath::parse(path, grammar).map_err(|error| {
                         invalid(
                             location,
                             schema_id,
@@ -1808,9 +1729,12 @@ fn parse_rule(value: &Json, schema_id: &str, location: &str) -> Result<Rule, Doc
                 }
             }
         }
-        (None, Some(implies_value)) => {
-            RuleConsequence::Implies(parse_condition(implies_value, schema_id, location)?)
-        }
+        (None, Some(implies_value)) => RuleConsequence::Implies(parse_condition(
+            implies_value,
+            schema_id,
+            location,
+            grammar,
+        )?),
         _ => {
             return Err(invalid(
                 location,
@@ -1871,11 +1795,11 @@ pub struct RetroarchTemplate {
 }
 
 impl RetroarchTemplate {
-    pub fn from_json(value: &Json) -> Result<Self, DocumentError> {
-        Self::parse_at(value, "<json>")
-    }
-
-    pub(crate) fn parse_at(value: &Json, location: &str) -> Result<Self, DocumentError> {
+    pub(crate) fn parse_at(
+        value: &Json,
+        location: &str,
+        grammar: &PathGrammar,
+    ) -> Result<Self, DocumentError> {
         let kind = DocumentKind::RetroarchTemplate;
         let schema_id = kind.schema_id();
         check_document_header(value, kind, location)?;
@@ -1920,7 +1844,7 @@ impl RetroarchTemplate {
         let rules_value = object
             .get("rules")
             .ok_or_else(|| invalid(location, schema_id, "missing field \"rules\""))?;
-        let rules = parse_rules(rules_value, schema_id, location)?;
+        let rules = parse_rules(rules_value, schema_id, location, grammar)?;
         let launch_stdin = match object.get("launch") {
             None => StdinPolicy::Inherit,
             Some(value) => parse_launch_stdin(value, schema_id, location)?,
@@ -2035,11 +1959,11 @@ pub(crate) fn parse_template_options(
 }
 
 impl GenericTemplate {
-    pub fn from_json(value: &Json) -> Result<Self, DocumentError> {
-        Self::parse_at(value, "<json>")
-    }
-
-    pub(crate) fn parse_at(value: &Json, location: &str) -> Result<Self, DocumentError> {
+    pub(crate) fn parse_at(
+        value: &Json,
+        location: &str,
+        grammar: &PathGrammar,
+    ) -> Result<Self, DocumentError> {
         let kind = DocumentKind::GenericTemplate;
         let schema_id = kind.schema_id();
         check_document_header(value, kind, location)?;
@@ -2068,7 +1992,7 @@ impl GenericTemplate {
         let rules_value = object
             .get("rules")
             .ok_or_else(|| invalid(location, schema_id, "missing field \"rules\""))?;
-        let rules = parse_rules(rules_value, schema_id, location)?;
+        let rules = parse_rules(rules_value, schema_id, location, grammar)?;
         Ok(GenericTemplate {
             id,
             system,
@@ -2138,94 +2062,6 @@ impl SystemIndex {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SelectionPath {
-    Distribution,
-    Core,
-    Config(String),
-    CoreOption { core: String, key: String },
-    SystemFile(String),
-    Executable,
-    Option(String),
-}
-
-impl SelectionPath {
-    pub fn parse(text: &str) -> Result<Self, String> {
-        match text {
-            "distribution" => Ok(SelectionPath::Distribution),
-            "core" => Ok(SelectionPath::Core),
-            "executable" => Ok(SelectionPath::Executable),
-            _ => {
-                if let Some(key) = text.strip_prefix("config.") {
-                    if key.is_empty() || key.contains('.') {
-                        return Err(format!(
-                            "invalid selection path \"{}\": expected config.<key>",
-                            text
-                        ));
-                    }
-                    Ok(SelectionPath::Config(key.to_string()))
-                } else if let Some(rest) = text.strip_prefix("coreOptions.") {
-                    let Some((core, key)) = rest.split_once('.') else {
-                        return Err(format!(
-                            "invalid selection path \"{}\": expected coreOptions.<core>.<key>",
-                            text
-                        ));
-                    };
-                    if core.is_empty() || key.is_empty() || core.contains('.') || key.contains('.')
-                    {
-                        return Err(format!(
-                            "invalid selection path \"{}\": expected coreOptions.<core>.<key>",
-                            text
-                        ));
-                    }
-                    Ok(SelectionPath::CoreOption {
-                        core: core.to_string(),
-                        key: key.to_string(),
-                    })
-                } else if let Some(slot) = text.strip_prefix("systemFiles.") {
-                    if slot.is_empty() || slot.contains('.') {
-                        return Err(format!(
-                            "invalid selection path \"{}\": expected systemFiles.<slot>",
-                            text
-                        ));
-                    }
-                    Ok(SelectionPath::SystemFile(slot.to_string()))
-                } else if let Some(name) = text.strip_prefix("options.") {
-                    if name.is_empty() || name.contains('.') {
-                        return Err(format!(
-                            "invalid selection path \"{}\": expected options.<name>",
-                            text
-                        ));
-                    }
-                    Ok(SelectionPath::Option(name.to_string()))
-                } else {
-                    Err(format!("unknown selection path \"{}\"", text))
-                }
-            }
-        }
-    }
-
-    pub fn as_string(&self) -> String {
-        match self {
-            SelectionPath::Distribution => "distribution".to_string(),
-            SelectionPath::Core => "core".to_string(),
-            SelectionPath::Config(key) => format!("config.{}", key),
-            SelectionPath::CoreOption { core, key } => {
-                format!("coreOptions.{}.{}", core, key)
-            }
-            SelectionPath::SystemFile(slot) => format!("systemFiles.{}", slot),
-            SelectionPath::Executable => "executable".to_string(),
-            SelectionPath::Option(name) => format!("options.{}", name),
-        }
-    }
-}
-
-impl fmt::Display for SelectionPath {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.as_string())
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PresetOrigin {
     Device,
@@ -2267,11 +2103,11 @@ pub struct Preset {
 }
 
 impl Preset {
-    pub fn from_json(value: &Json) -> Result<Self, DocumentError> {
-        Self::parse_at(value, "<json>")
-    }
-
-    pub(crate) fn parse_at(value: &Json, location: &str) -> Result<Self, DocumentError> {
+    pub(crate) fn parse_at(
+        value: &Json,
+        location: &str,
+        grammar: &PathGrammar,
+    ) -> Result<Self, DocumentError> {
         let kind = DocumentKind::Preset;
         let schema_id = kind.schema_id();
         check_document_header(value, kind, location)?;
@@ -2325,12 +2161,12 @@ impl Preset {
         let selection_object = object_value(selection_value, "selection", schema_id, location)?;
         let mut selection = BTreeMap::new();
         for (path, value) in selection_object {
-            let parsed_path =
-                SelectionPath::parse(path).map_err(|error| invalid(location, schema_id, error))?;
+            let parsed_path = SelectionPath::parse(path, grammar)
+                .map_err(|error| invalid(location, schema_id, error))?;
             let selection_value = match value {
                 Json::Null => SelectionValue::Null,
                 Json::String(text) => {
-                    if matches!(parsed_path, SelectionPath::SystemFile(_)) && text.is_empty() {
+                    if parsed_path.is_system_file() && text.is_empty() {
                         return Err(invalid(
                             location,
                             schema_id,
@@ -2416,11 +2252,11 @@ pub struct Presentation {
 }
 
 impl Presentation {
-    pub fn from_json(value: &Json) -> Result<Self, DocumentError> {
-        Self::parse_at(value, "<json>")
-    }
-
-    pub(crate) fn parse_at(value: &Json, location: &str) -> Result<Self, DocumentError> {
+    pub(crate) fn parse_at(
+        value: &Json,
+        location: &str,
+        grammar: &PathGrammar,
+    ) -> Result<Self, DocumentError> {
         let kind = DocumentKind::Presentation;
         let schema_id = kind.schema_id();
         check_document_header(value, kind, location)?;
@@ -2444,7 +2280,8 @@ impl Presentation {
         for row_value in array_value(rows_value, "rows", schema_id, location)? {
             let row_object = object_value(row_value, "presentation row", schema_id, location)?;
             let path = string_field(row_object, "path", schema_id, location)?.to_string();
-            SelectionPath::parse(&path).map_err(|error| invalid(location, schema_id, error))?;
+            SelectionPath::parse(&path, grammar)
+                .map_err(|error| invalid(location, schema_id, error))?;
             if !row_paths.insert(path.clone()) {
                 return Err(DocumentError::DuplicateId {
                     location: location.to_string(),

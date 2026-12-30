@@ -15,7 +15,7 @@ use nitropod::{
     RETROARCH_DISTRIBUTION_SCHEMA_ID, RETROARCH_TEMPLATE_SCHEMA_ID,
 };
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -1792,4 +1792,79 @@ fn retroarch_core_engine_and_flavors_schema_round_trip_and_merge() {
         Some(&Json::String("vice".to_string()))
     );
     assert_eq!(merged.get("flavors"), spec.get("flavors"));
+}
+
+const MALFORMED_PATH_CASES: [(&str, &str); 9] = [
+    (
+        "config.",
+        "invalid selection path \"config.\": expected config.<key>",
+    ),
+    (
+        "config.a.b",
+        "invalid selection path \"config.a.b\": expected config.<key>",
+    ),
+    (
+        "coreOptions.fceumm",
+        "invalid selection path \"coreOptions.fceumm\": expected coreOptions.<core>.<key>",
+    ),
+    (
+        "coreOptions.a.b.c",
+        "invalid selection path \"coreOptions.a.b.c\": expected coreOptions.<core>.<key>",
+    ),
+    (
+        "coreOptions..key",
+        "invalid selection path \"coreOptions..key\": expected coreOptions.<core>.<key>",
+    ),
+    (
+        "systemFiles.",
+        "invalid selection path \"systemFiles.\": expected systemFiles.<slot>",
+    ),
+    (
+        "options.",
+        "invalid selection path \"options.\": expected options.<name>",
+    ),
+    (
+        "distribution.extra",
+        "unknown selection path \"distribution.extra\"",
+    ),
+    ("bogus", "unknown selection path \"bogus\""),
+];
+
+#[test]
+fn rejects_malformed_preset_selection_paths_with_stable_messages() {
+    for (path, message) in MALFORMED_PATH_CASES {
+        let mut preset = fixture_json(PRESET_FCEUMM);
+        let mut selection = BTreeMap::new();
+        selection.insert(path.to_string(), Json::String("value".to_string()));
+        *field_mut(&mut preset, "selection") = Json::Object(selection);
+        assert_eq!(
+            Preset::from_json(&preset).expect_err("malformed path must fail"),
+            DocumentError::InvalidDocument {
+                location: "<json>".to_string(),
+                schema: PRESET_SCHEMA_ID.to_string(),
+                message: message.to_string(),
+            },
+            "path {}",
+            path
+        );
+    }
+}
+
+#[test]
+fn rejects_malformed_rule_condition_paths_with_stable_messages() {
+    for (path, message) in MALFORMED_PATH_CASES {
+        let mut template = fixture_json("templates/nes/retroarch.json");
+        let rule = &mut array_mut(field_mut(&mut template, "rules"))[0];
+        *field_mut(field_mut(rule, "if"), "path") = Json::String(path.to_string());
+        assert_eq!(
+            RetroarchTemplate::from_json(&template).expect_err("malformed path must fail"),
+            DocumentError::InvalidDocument {
+                location: "<json>".to_string(),
+                schema: RETROARCH_TEMPLATE_SCHEMA_ID.to_string(),
+                message: format!("invalid condition path: {}", message),
+            },
+            "path {}",
+            path
+        );
+    }
 }

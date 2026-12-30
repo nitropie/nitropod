@@ -24,9 +24,11 @@ in
 
   scripts.check-nix-boundary.exec = ''
     paths=(src tests schemas probe)
-    if [ -d man ]; then
-      paths+=(man)
-    fi
+    for optional in man tools docs; do
+      if [ -d "$optional" ]; then
+        paths+=("$optional")
+      fi
+    done
     status=0
     git grep -inE '(^|[^[:alnum:]_])(nix|nixos)([^[:alnum:]_]|$)|/nix/' -- "''${paths[@]}" || status=$?
     if [ "$status" -eq 0 ]; then
@@ -38,12 +40,32 @@ in
     fi
   '';
 
+  scripts.check-plugin-boundary.exec = ''
+    exec "$DEVENV_ROOT/hack/check-plugin-boundary.sh" "$@"
+  '';
+
+  scripts.check-plugin-boundary-test.exec = ''
+    exec "$DEVENV_ROOT/hack/check-plugin-boundary-test.sh" "$@"
+  '';
+
   git-hooks.hooks = {
     check-nix-boundary = {
       enable = true;
       entry = "check-nix-boundary";
       pass_filenames = false;
-      files = "^(src|tests|schemas|man|probe)/";
+      files = "^(src|tests|schemas|man|probe|tools|docs)/";
+    };
+    check-plugin-boundary = {
+      enable = true;
+      entry = "check-plugin-boundary";
+      pass_filenames = false;
+      files = "^(src|tests|schemas|probe|tools|nix|docs|hack)/";
+    };
+    check-plugin-boundary-test = {
+      enable = true;
+      entry = "check-plugin-boundary-test";
+      pass_filenames = false;
+      files = "^hack/";
     };
     "check-bead-refs" = {
       enable = true;
@@ -72,6 +94,8 @@ in
     check-comments --all
     prek run check-bead-refs check-bead-paths --all-files
     check-nix-boundary
+    check-plugin-boundary-test
+    check-plugin-boundary
     cargo test
     cargo build --release
   '';

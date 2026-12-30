@@ -1,14 +1,13 @@
 //! Standalone ioquake3 template document and launch handler.
 
 use crate::document::{
-    optional_string_field, parse_catalog_ref, string_field, CatalogRef, DocumentError, Rule,
-    StdinPolicy, TemplateOption,
+    optional_string_field, parse_catalog_ref, string_field, CatalogRef, DocumentError,
+    GenericExecutable, PathGrammar, Rule, StdinPolicy, TemplateOption,
 };
-use crate::evaluation::EffectiveConfig;
 use crate::game::{load_game_manifest, GameManifest};
-use crate::handler::{Handler, HandlerError, LaunchPlan};
 use crate::json::Json;
-use crate::root::{Root, TemplateRef};
+use crate::plugin::{CatalogView, EffectiveConfig, Handler, HandlerError, LaunchPlan};
+use crate::root::TemplateRef;
 use crate::standalone::{
     parent_of_game_dir, parse_standalone_template, resolve_extension, resolve_video_settings,
     save_dir_launch_env, validate_relative_subdir, validate_save_dir,
@@ -33,13 +32,13 @@ pub struct Ioquake3Template {
 }
 
 impl Ioquake3Template {
-    pub fn from_json(value: &Json) -> Result<Self, DocumentError> {
-        Self::parse_at(value, "<json>")
-    }
-
-    pub(crate) fn parse_at(value: &Json, location: &str) -> Result<Self, DocumentError> {
+    pub(crate) fn parse_at(
+        value: &Json,
+        location: &str,
+        grammar: &PathGrammar,
+    ) -> Result<Self, DocumentError> {
         let schema_id = IOQUAKE3_TEMPLATE_SCHEMA_ID;
-        let header = parse_standalone_template(value, schema_id, location)?;
+        let header = parse_standalone_template(value, schema_id, location, grammar)?;
         let exe_text = string_field(header.object, "executable", schema_id, location)?;
         let executable = parse_catalog_ref(exe_text, schema_id, location)?;
         let save_dir = string_field(header.object, "saveDir", schema_id, location)?.to_string();
@@ -63,24 +62,24 @@ impl Ioquake3Template {
 
 pub struct Ioquake3Handler;
 
-impl Handler for Ioquake3Handler {
+impl<'a> Handler<TemplateRef<'a>> for Ioquake3Handler {
     fn compose(
         &self,
-        root: &Root,
-        template: TemplateRef<'_>,
+        catalog: &dyn CatalogView,
+        template: TemplateRef<'a>,
         effective: &EffectiveConfig,
         content: &Path,
         launch_dir: &Path,
     ) -> Result<LaunchPlan, HandlerError> {
         let game =
             load_game_manifest(content).map_err(|error| HandlerError::config(error.to_string()))?;
-        self.compose_for_game(root, template, effective, &game, launch_dir)
+        self.compose_for_game(catalog, template, effective, &game, launch_dir)
     }
 
     fn compose_for_game(
         &self,
-        root: &Root,
-        template: TemplateRef<'_>,
+        catalog: &dyn CatalogView,
+        template: TemplateRef<'a>,
         effective: &EffectiveConfig,
         game: &GameManifest,
         _launch_dir: &Path,
@@ -90,12 +89,12 @@ impl Handler for Ioquake3Handler {
                 "ioquake3 handler requires an ioquake3 template",
             ));
         };
-        compose_ioquake3(root, template, effective, game)
+        compose_ioquake3(catalog, template, effective, game)
     }
 }
 
 fn compose_ioquake3(
-    root: &Root,
+    catalog: &dyn CatalogView,
     template: &Ioquake3Template,
     effective: &EffectiveConfig,
     game: &GameManifest,
@@ -103,8 +102,8 @@ fn compose_ioquake3(
     if game.content.as_os_str().is_empty() {
         return Err(HandlerError::config("content path must not be empty"));
     }
-    let executable = root
-        .resolve_executable(&template.executable.to_string())
+    let executable = catalog
+        .resolve::<GenericExecutable>(&template.executable.to_string())
         .map_err(|error| {
             HandlerError::config(format!(
                 "cannot resolve ioquake3 executable \"{}\": {}",

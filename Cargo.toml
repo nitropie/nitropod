@@ -12,3 +12,11 @@ path = "src/lib.rs"
 [[bin]]
 name = "nitropod"
 path = "src/main.rs"
+
+[[test]]
+name = "ioquake3"
+path = "tests/plugins/ioquake3/main.rs"
+
+[[test]]
+name = "yquake2"
+path = "tests/plugins/yquake2/main.rs"

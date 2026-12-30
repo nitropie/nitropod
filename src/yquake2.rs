@@ -2,13 +2,12 @@
 
 use crate::document::{
     invalid, object_value, optional_string_field, parse_catalog_ref, string_field, CatalogRef,
-    DocumentError, Rule, StdinPolicy, TemplateOption,
+    DocumentError, GenericExecutable, PathGrammar, Rule, StdinPolicy, TemplateOption,
 };
-use crate::evaluation::EffectiveConfig;
 use crate::game::{load_game_manifest, GameManifest};
-use crate::handler::{Handler, HandlerError, LaunchPlan};
 use crate::json::Json;
-use crate::root::{Root, TemplateRef};
+use crate::plugin::{CatalogView, EffectiveConfig, Handler, HandlerError, LaunchPlan};
+use crate::root::TemplateRef;
 use crate::standalone::{
     parent_of_game_dir, parse_standalone_template, resolve_extension, resolve_video_settings,
     save_dir_launch_env, validate_relative_subdir, validate_save_dir,
@@ -33,13 +32,13 @@ pub struct Yquake2Template {
 }
 
 impl Yquake2Template {
-    pub fn from_json(value: &Json) -> Result<Self, DocumentError> {
-        Self::parse_at(value, "<json>")
-    }
-
-    pub(crate) fn parse_at(value: &Json, location: &str) -> Result<Self, DocumentError> {
+    pub(crate) fn parse_at(
+        value: &Json,
+        location: &str,
+        grammar: &PathGrammar,
+    ) -> Result<Self, DocumentError> {
         let schema_id = YQUAKE2_TEMPLATE_SCHEMA_ID;
-        let header = parse_standalone_template(value, schema_id, location)?;
+        let header = parse_standalone_template(value, schema_id, location, grammar)?;
         let executables_value = header
             .object
             .get("executables")
@@ -103,24 +102,24 @@ impl Yquake2Template {
 
 pub struct Yquake2Handler;
 
-impl Handler for Yquake2Handler {
+impl<'a> Handler<TemplateRef<'a>> for Yquake2Handler {
     fn compose(
         &self,
-        root: &Root,
-        template: TemplateRef<'_>,
+        catalog: &dyn CatalogView,
+        template: TemplateRef<'a>,
         effective: &EffectiveConfig,
         content: &Path,
         launch_dir: &Path,
     ) -> Result<LaunchPlan, HandlerError> {
         let game =
             load_game_manifest(content).map_err(|error| HandlerError::config(error.to_string()))?;
-        self.compose_for_game(root, template, effective, &game, launch_dir)
+        self.compose_for_game(catalog, template, effective, &game, launch_dir)
     }
 
     fn compose_for_game(
         &self,
-        root: &Root,
-        template: TemplateRef<'_>,
+        catalog: &dyn CatalogView,
+        template: TemplateRef<'a>,
         effective: &EffectiveConfig,
         game: &GameManifest,
         _launch_dir: &Path,
@@ -130,12 +129,12 @@ impl Handler for Yquake2Handler {
                 "yquake2 handler requires a yquake2 template",
             ));
         };
-        compose_yquake2(root, template, effective, game)
+        compose_yquake2(catalog, template, effective, game)
     }
 }
 
 fn compose_yquake2(
-    root: &Root,
+    catalog: &dyn CatalogView,
     template: &Yquake2Template,
     effective: &EffectiveConfig,
     game: &GameManifest,
@@ -161,8 +160,8 @@ fn compose_yquake2(
             extension, known
         )));
     };
-    let executable = root
-        .resolve_executable(&executable_ref.to_string())
+    let executable = catalog
+        .resolve::<GenericExecutable>(&executable_ref.to_string())
         .map_err(|error| {
             HandlerError::config(format!(
                 "cannot resolve yquake2 executable \"{}\": {}",

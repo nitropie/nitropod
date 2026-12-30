@@ -8,11 +8,12 @@ use crate::engines::{
     self, RetroarchSpecializationContext, RetroarchSpecializationOutput,
     RetroarchSpecializationRegistry,
 };
-use crate::evaluation::EffectiveConfig;
 use crate::game::{confined_path, load_game_manifest, GameManifest};
-use crate::handler::{Handler, HandlerError, LaunchFile, LaunchLink, LaunchPlan};
 use crate::json::Json;
-use crate::root::{Root, TemplateRef};
+use crate::plugin::{
+    CatalogView, EffectiveConfig, Handler, HandlerError, LaunchFile, LaunchLink, LaunchPlan,
+};
+use crate::root::TemplateRef;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -33,24 +34,24 @@ const RETROARCH_GAME_CONFIG_ALLOWLIST: [&str; 4] = [
 
 pub struct RetroarchHandler;
 
-impl Handler for RetroarchHandler {
+impl<'a> Handler<TemplateRef<'a>> for RetroarchHandler {
     fn compose(
         &self,
-        root: &Root,
-        template: TemplateRef<'_>,
+        catalog: &dyn CatalogView,
+        template: TemplateRef<'a>,
         effective: &EffectiveConfig,
         content: &Path,
         launch_dir: &Path,
     ) -> Result<LaunchPlan, HandlerError> {
         let game =
             load_game_manifest(content).map_err(|error| HandlerError::config(error.to_string()))?;
-        self.compose_for_game(root, template, effective, &game, launch_dir)
+        self.compose_for_game(catalog, template, effective, &game, launch_dir)
     }
 
     fn compose_for_game(
         &self,
-        root: &Root,
-        template: TemplateRef<'_>,
+        catalog: &dyn CatalogView,
+        template: TemplateRef<'a>,
         effective: &EffectiveConfig,
         game: &GameManifest,
         launch_dir: &Path,
@@ -61,12 +62,12 @@ impl Handler for RetroarchHandler {
             ));
         };
         let registry = engines::default_registry();
-        compose_retroarch_with_registry(root, template, effective, game, launch_dir, &registry)
+        compose_retroarch_with_registry(catalog, template, effective, game, launch_dir, &registry)
     }
 }
 
 pub(crate) fn compose_retroarch_with_registry(
-    root: &Root,
+    catalog: &dyn CatalogView,
     template: &RetroarchTemplate,
     effective: &EffectiveConfig,
     game: &GameManifest,
@@ -80,12 +81,11 @@ pub(crate) fn compose_retroarch_with_registry(
     let distribution_selection = effective.distribution.as_ref().ok_or_else(|| {
         HandlerError::config("effective configuration has no selected distribution")
     })?;
-    let distribution = root
-        .distributions
-        .get(&(
-            distribution_selection.name.clone(),
-            distribution_selection.release.clone(),
-        ))
+    let distribution = catalog
+        .entry::<RetroarchDistribution>(
+            &distribution_selection.name,
+            &distribution_selection.release,
+        )
         .ok_or_else(|| {
             HandlerError::config(format!(
                 "selected distribution \"{}@{}\" is missing from the catalog",
@@ -96,9 +96,8 @@ pub(crate) fn compose_retroarch_with_registry(
         .core
         .as_ref()
         .ok_or_else(|| HandlerError::config("effective configuration has no selected core"))?;
-    let core = root
-        .cores
-        .get(&(core_selection.name.clone(), core_selection.release.clone()))
+    let core = catalog
+        .entry::<RetroarchCore>(&core_selection.name, &core_selection.release)
         .ok_or_else(|| {
             HandlerError::config(format!(
                 "selected core \"{}@{}\" is missing from the catalog",
@@ -148,7 +147,7 @@ pub(crate) fn compose_retroarch_with_registry(
 
     let retroarch_config_path = launch_dir.join("retroarch.cfg");
     let core_options_path = launch_dir.join("core_options.cfg");
-    let links = resolve_system_file_links(root, template, effective, launch_dir)?;
+    let links = resolve_system_file_links(catalog, template, effective, launch_dir)?;
     let specialization = apply_specialization(registry, core, game, effective, launch_dir)?;
     finalize_retroarch_config(
         &mut retroarch_config,
@@ -286,7 +285,7 @@ fn apply_definition_actions(
 }
 
 fn resolve_system_file_links(
-    root: &Root,
+    catalog: &dyn CatalogView,
     template: &RetroarchTemplate,
     effective: &EffectiveConfig,
     launch_dir: &Path,
@@ -296,7 +295,7 @@ fn resolve_system_file_links(
         let path = format!("systemFiles.{}", slot.slot);
         match effective.values.get(&path) {
             Some(SelectionValue::Value(id)) => {
-                let file = root.system_file(id).ok_or_else(|| {
+                let file = catalog.system_file(id).ok_or_else(|| {
                     HandlerError::config(format!(
                         "system file \"{}\" for slot \"{}\" is missing from the catalog",
                         id, slot.slot

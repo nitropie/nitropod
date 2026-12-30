@@ -1,11 +1,11 @@
 //! Option rows of a RetroArch template for the options document.
 
-use super::{enum_choices, row_choice, string_row_value, RowGroupPolicy, RowSpec};
+use super::{enum_choices, row_choice, string_row_value};
 use crate::document::{
     OptionDef, RetroarchCore, RetroarchDistribution, RetroarchTemplate, SelectionValue,
 };
-use crate::evaluation::EffectiveConfig;
 use crate::json::Json;
+use crate::plugin::{EffectiveConfig, RowGroupPolicy, RowSpec};
 use crate::root::Root;
 
 use std::collections::{BTreeMap, BTreeSet};

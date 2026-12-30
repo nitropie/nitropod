@@ -5,10 +5,11 @@ use crate::document::{
     SelectionValue, TemplateOption, SUPPORTED_DOCUMENT_VERSION,
 };
 use crate::evaluation::{
-    evaluate, validate_candidate, validate_preset, CandidatePreset, EffectiveConfig,
-    EvaluationError, Fix, Problem, ProblemKind, ValidationReport,
+    evaluate, validate_candidate, validate_preset, CandidatePreset, EvaluationError,
+    ValidationReport,
 };
 use crate::json::Json;
+use crate::plugin::{EffectiveConfig, Fix, Problem, ProblemKind, RowGroupPolicy, RowSpec};
 use crate::repair::repair_preset;
 use crate::root::{Root, TemplateRef};
 
@@ -19,24 +20,6 @@ mod retroarch_rows;
 use retroarch_rows::options_for_retroarch;
 
 const OPTIONS_DOCUMENT_VERSION: i64 = 2;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum RowGroupPolicy {
-    Plain,
-    CoreOption,
-    SystemFile,
-}
-
-struct RowSpec {
-    path: String,
-    value: SelectionValue,
-    default: SelectionValue,
-    explicit: bool,
-    metadata_label: Option<String>,
-    metadata_category: Option<String>,
-    group_policy: RowGroupPolicy,
-    choices: Vec<(Json, String)>,
-}
 
 fn resolve_group_path(spec: &RowSpec, presentation_row: Option<&PresentationRow>) -> Vec<String> {
     let override_group = presentation_row.and_then(|row| row.group.as_deref());

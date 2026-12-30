@@ -1,8 +1,9 @@
 //! Integration tests for the standalone ioquake3 template, protocol, validation, and handler.
 
+#[path = "../../support/mod.rs"]
 mod support;
 
-#[path = "support/json.rs"]
+#[path = "../../support/json.rs"]
 mod support_json;
 
 use nitropod::json::{parse, Json};

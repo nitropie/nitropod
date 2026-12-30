@@ -4,8 +4,8 @@ use crate::engines::flavor::select_flavor;
 use crate::engines::{
     RetroarchCoreSpecialization, RetroarchSpecializationContext, RetroarchSpecializationOutput,
 };
-use crate::handler::HandlerError;
 use crate::json::Json;
+use crate::plugin::HandlerError;
 
 const DEFAULT_MACHINE: &str = "x64";
 

@@ -1,5 +1,5 @@
 use crate::document::validate_config_key_text;
-use crate::handler::HandlerError;
+use crate::plugin::HandlerError;
 
 fn validate_config_key(key: &str) -> Result<(), HandlerError> {
     validate_config_key_text(key).map_err(HandlerError::config)
