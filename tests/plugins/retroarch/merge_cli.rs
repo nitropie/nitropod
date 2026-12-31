@@ -24,7 +24,7 @@ fn simple_merge_documents() -> (Json, Json) {
           "info": "Video info",
           "infoCategorized": null,
           "categoryKey": null,
-          "default": null,
+          "default": "gl",
           "values": [
             {"value": "gl", "label": "OpenGL"},
             {"value": "vk", "label": null}

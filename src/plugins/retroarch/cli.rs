@@ -114,7 +114,7 @@ fn execute_merge_core(
         .iter()
         .map(|path| load_merge_json(path, "core options"))
         .collect::<Result<Vec<_>, _>>()?;
-    let document = merge_core::merge_core(&spec, &inputs)
+    let (document, notes) = merge_core::merge_core_with_notes(&spec, &inputs)
         .map_err(|error| merge_error(error, &args.spec, &args.core_options))?;
     if let Some(output) = &args.output {
         let text = format!("{}\n", document.to_pretty_string());
@@ -134,10 +134,16 @@ fn execute_merge_core(
             .and_then(Json::as_array)
             .is_some_and(<[Json]>::is_empty)
     });
+    let mut lines = notes;
     if options_empty {
-        writeln!(stderr, "note: probe reported 0 core options").map_err(|error| {
-            PluginCliError::new("io_error", format!("cannot write stderr: {}", error))
-        })?;
+        lines.push("note: probe reported 0 core options".to_string());
+    }
+    if !lines.is_empty() {
+        for line in &lines {
+            writeln!(stderr, "{}", line).map_err(|error| {
+                PluginCliError::new("io_error", format!("cannot write stderr: {}", error))
+            })?;
+        }
         stderr.flush().map_err(|error| {
             PluginCliError::new("io_error", format!("cannot write stderr: {}", error))
         })?;

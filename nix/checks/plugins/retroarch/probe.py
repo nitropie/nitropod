@@ -199,6 +199,21 @@ V1_INTL_DOC = expected_document(
 )
 
 
+def default_resolution_notes(document):
+    notes = b""
+    for option in document["options"]:
+        values = [value["value"] for value in option["values"]]
+        declared = option["default"]
+        if declared is not None and declared in values:
+            continue
+        shown = "null" if declared is None else '"' + declared + '"'
+        notes += (
+            f'note: core "{SPEC["name"]}" option "{option["key"]}" declared '
+            f'default {shown} is not among its values; using "{values[0]}"\n'
+        ).encode("utf-8")
+    return notes
+
+
 PADDED_V1_DOC = expected_document(
     "SET_CORE_OPTIONS",
     "retro_set_environment",
@@ -219,6 +234,46 @@ PADDED_V1_DOC = expected_document(
 
 PADDED_V1_STDERR = (
     b'nitropod-libretro-probe: note: core option "padded_v1" skipped 3 empty values\n'
+)
+
+EMPTY_DEFAULT_DOC = expected_document(
+    "SET_CORE_OPTIONS",
+    "retro_set_environment",
+    [],
+    [
+        expected_option(
+            "empty_default",
+            "Empty default",
+            None,
+            None,
+            None,
+            None,
+            "",
+            [expected_value("a", None), expected_value("b", None)],
+        )
+    ],
+)
+
+DEFAULT_MISSING_DOC = expected_document(
+    "SET_CORE_OPTIONS",
+    "retro_set_environment",
+    [],
+    [
+        expected_option(
+            "default_missing",
+            "Default missing",
+            None,
+            None,
+            None,
+            None,
+            "c",
+            [expected_value("a", None), expected_value("b", None)],
+        )
+    ],
+)
+
+DEFAULT_MISSING_STDERR = (
+    b'nitropod-libretro-probe: note: core option "default_missing" skipped 1 empty values\n'
 )
 
 PADDED_V2_DOC = expected_document(
@@ -549,9 +604,9 @@ class Check:
             )
         if result.stdout != b"":
             fail(f"{label}: merge-core wrote unexpected stdout: {result.stdout!r}")
-        expected_stderr = (
-            b"note: probe reported 0 core options\n" if expect_zero_note else b""
-        )
+        expected_stderr = default_resolution_notes(probe_document)
+        if expect_zero_note:
+            expected_stderr += b"note: probe reported 0 core options\n"
         if result.stderr != expected_stderr:
             fail(
                 f"{label}: merge-core stderr expected {expected_stderr!r} "
@@ -795,32 +850,48 @@ def check_padded_values(check):
         )
 
 
-def check_value_guards(check):
-    """Empty defaults, no kept values and a missing default are rejected."""
+def check_declared_defaults(check):
+    """Declared defaults are written exactly as declared, valid or not."""
     fixtures = check.fixtures
-    for name, label, part in [
-        ("empty_default.so", "empty default", 'core option "empty_default" has an empty default value'),
-        ("all_empty_values.so", "all values empty", 'core option "all_empty" has no values'),
+    for name, document, note, label in [
+        ("empty_default.so", EMPTY_DEFAULT_DOC, b"", "empty default preserved"),
         (
             "default_missing.so",
-            "default not among kept values",
-            'core option "default_missing" has a default value that is not among its values',
+            DEFAULT_MISSING_DOC,
+            DEFAULT_MISSING_STDERR,
+            "non-member default preserved",
         ),
     ]:
-        sentinel = check.next_path(label.replace(" ", "-"))
-        sentinel.write_bytes(b"SENTINEL\n")
-        check.expect_failure(
-            ["--output", sentinel, fixtures / name],
-            label,
-            expected_code=1,
-            stderr_part=part,
+        check.expect_success_stdout(
+            [fixtures / name], document, f"{label} stdout", expected_stderr=note
         )
-        require_equal(
-            sentinel.read_bytes(), b"SENTINEL\n", f"{label} preserves output sentinel"
+        check.expect_success_file(
+            [fixtures / name], document, f"{label} file output", expected_stderr=note
         )
-        check.expect_failure(
-            [fixtures / name], f"{label} stdout", expected_code=1, stderr_part=part
-        )
+
+
+def check_value_guards(check):
+    """An option with no kept values is rejected."""
+    fixtures = check.fixtures
+    label = "all values empty"
+    part = 'core option "all_empty" has no values'
+    sentinel = check.next_path(label.replace(" ", "-"))
+    sentinel.write_bytes(b"SENTINEL\n")
+    check.expect_failure(
+        ["--output", sentinel, fixtures / "all_empty_values.so"],
+        label,
+        expected_code=1,
+        stderr_part=part,
+    )
+    require_equal(
+        sentinel.read_bytes(), b"SENTINEL\n", f"{label} preserves output sentinel"
+    )
+    check.expect_failure(
+        [fixtures / "all_empty_values.so"],
+        f"{label} stdout",
+        expected_code=1,
+        stderr_part=part,
+    )
 
 
 def check_libm_host_symbols(check):
@@ -1226,6 +1297,7 @@ def check_cli_usage(check):
 def run_checks(check):
     check_option_documents(check)
     check_padded_values(check)
+    check_declared_defaults(check)
     check_value_guards(check)
     check_libm_host_symbols(check)
     check_init_opt_in(check)

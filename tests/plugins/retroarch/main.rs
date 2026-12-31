@@ -8,6 +8,7 @@ mod core_options_validation;
 mod engines;
 mod merge_cli;
 mod merge_cli_errors;
+mod merge_default_resolution;
 mod merge_multi;
 mod merge_override_errors;
 mod merge_patch;

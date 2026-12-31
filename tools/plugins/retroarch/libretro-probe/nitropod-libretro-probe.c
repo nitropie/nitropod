@@ -302,22 +302,6 @@ static bool copy_values(const struct retro_core_option_value *values, struct pro
    return true;
 }
 
-static bool check_default(const struct probe_option *option) {
-   size_t index;
-   if (option->default_value == NULL)
-      return true;
-   if (option->default_value[0] == '\0') {
-      fail_option(option, "has an empty default value");
-      return false;
-   }
-   for (index = 0; index < option->value_count; index++) {
-      if (strcmp(option->values[index].value, option->default_value) == 0)
-         return true;
-   }
-   fail_option(option, "has a default value that is not among its values");
-   return false;
-}
-
 static struct probe_option *append_option(struct probe_capture *target, const char *key) {
    struct probe_option *grown;
    struct probe_option *option;
@@ -344,8 +328,7 @@ static bool fill_v1_option(struct probe_option *option, const struct retro_core_
    return copy_text(definition->desc, &option->desc)
       && copy_text(definition->info, &option->info)
       && copy_values(definition->values, option)
-      && copy_text(definition->default_value, &option->default_value)
-      && check_default(option);
+      && copy_text(definition->default_value, &option->default_value);
 }
 
 static bool fill_v2_option(struct probe_option *option, const struct retro_core_option_v2_definition *definition) {
@@ -355,8 +338,7 @@ static bool fill_v2_option(struct probe_option *option, const struct retro_core_
       && copy_text(definition->info_categorized, &option->info_categorized)
       && copy_text(definition->category_key, &option->category_key)
       && copy_values(definition->values, option)
-      && copy_text(definition->default_value, &option->default_value)
-      && check_default(option);
+      && copy_text(definition->default_value, &option->default_value);
 }
 
 static bool capture_v1_options(struct probe_capture *target, const struct retro_core_option_definition *definitions) {

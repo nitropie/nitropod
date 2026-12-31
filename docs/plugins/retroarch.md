@@ -41,6 +41,12 @@ Categories follow the same rule by category key. Stale or redundant overrides
 (`stale_patch`, `redundant_add`, `redundant_patch_value`) are errors and are
 evaluated against the union.
 
+The probe records each declared default as declared. `merge-core` keeps a
+default that is one of the option's values. A default that is `null`, empty or
+not among the values becomes the first value, and `merge-core` writes one note
+to stderr per such option, naming the core, the key, the declared default and
+the chosen value. An option with no values is an error.
+
 ## Core option exposure
 
 `cores.perCore.<core>` lists the core options a template exposes in

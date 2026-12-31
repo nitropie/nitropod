@@ -368,7 +368,14 @@ fn apply_patch_option(
 }
 
 pub fn merge_core(spec: &Json, core_options: &[Json]) -> Result<Json, MergeCoreError> {
-    let mut options = map_core_options(core_options)?;
+    merge_core_with_notes(spec, core_options).map(|(document, _)| document)
+}
+
+pub(crate) fn merge_core_with_notes(
+    spec: &Json,
+    core_options: &[Json],
+) -> Result<(Json, Vec<String>), MergeCoreError> {
+    let (mut options, resolutions) = map_core_options(core_options)?;
     let MergeSpec {
         name,
         release,
@@ -419,6 +426,7 @@ pub fn merge_core(spec: &Json, core_options: &[Json]) -> Result<Json, MergeCoreE
         }
         merged.push(add_option);
     }
+    let core_name = name.clone();
     let core = RetroarchCore {
         name,
         release,
@@ -443,5 +451,18 @@ pub fn merge_core(spec: &Json, core_options: &[Json]) -> Result<Json, MergeCoreE
             format!("invalid merged core document: {}", error),
         )
     })?;
-    Ok(document)
+    let notes = resolutions
+        .into_iter()
+        .map(|resolution| {
+            let declared = match resolution.declared {
+                Some(text) => format!("\"{}\"", text),
+                None => "null".to_string(),
+            };
+            format!(
+                "note: core \"{}\" option \"{}\" declared default {} is not among its values; using \"{}\"",
+                core_name, resolution.key, declared, resolution.chosen
+            )
+        })
+        .collect();
+    Ok((document, notes))
 }

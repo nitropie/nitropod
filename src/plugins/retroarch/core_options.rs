@@ -22,10 +22,17 @@ fn first_nonempty(values: &[Option<&str>]) -> Option<String> {
         .map(|value| (*value).to_string())
 }
 
+pub(super) struct DefaultResolution {
+    pub(super) key: String,
+    pub(super) declared: Option<String>,
+    pub(super) chosen: String,
+}
+
 fn map_option(
     option_value: &Json,
     categories: &BTreeMap<String, Option<String>>,
     input: InputKind,
+    resolutions: &mut Vec<DefaultResolution>,
 ) -> Result<OptionDef, MergeCoreError> {
     let option = as_object(option_value, "option", input)?;
     let raw_key = option
@@ -114,11 +121,18 @@ fn map_option(
         }
         values.push(value.to_string());
     }
-    let default = match optional_nullable_string(option.get("default"), "option default", input)? {
-        Some(text) if !text.is_empty() => text,
-        _ => values.first().cloned().ok_or_else(|| {
-            MergeCoreError::invalid(input, format!("option \"{}\" has no values", key))
-        })?,
+    let declared = optional_nullable_string(option.get("default"), "option default", input)?;
+    let default = match declared.as_deref() {
+        Some(text) if values.iter().any(|value| value == text) => text.to_string(),
+        _ => {
+            let chosen = values[0].clone();
+            resolutions.push(DefaultResolution {
+                key: key.clone(),
+                declared,
+                chosen: chosen.clone(),
+            });
+            chosen
+        }
     };
     Ok(OptionDef {
         key,
@@ -244,18 +258,22 @@ fn union_categories(
     Ok(categories)
 }
 
-pub(super) fn map_core_options(documents: &[Json]) -> Result<Vec<OptionDef>, MergeCoreError> {
+pub(super) fn map_core_options(
+    documents: &[Json],
+) -> Result<(Vec<OptionDef>, Vec<DefaultResolution>), MergeCoreError> {
     for (index, document) in documents.iter().enumerate() {
         validate_document(document, InputKind::CoreOptions(index))?;
     }
     let categories = union_categories(documents)?;
     let mut options = Vec::new();
+    let mut resolutions = Vec::new();
     for (index, option_value) in union_entries(documents, "options", "option", true)? {
         options.push(map_option(
             option_value,
             &categories,
             InputKind::CoreOptions(index),
+            &mut resolutions,
         )?);
     }
-    Ok(options)
+    Ok((options, resolutions))
 }

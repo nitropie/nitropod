@@ -22,7 +22,7 @@ const THREE_VALUES: &str =
 fn options_doc(keys: &[(&str, &str)]) -> Json {
     let items: Vec<String> = keys
         .iter()
-        .map(|(key, values)| option_json(key, None, values))
+        .map(|(key, values)| option_json(key, Some("off"), values))
         .collect();
     core_options(&format!("[{}]", items.join(",")))
 }
@@ -72,7 +72,7 @@ fn merge_core_unions_categories_and_rejects_conflicting_category_keys() {
     let video = r#"[{"key":"video","desc":"Video","info":null}]"#;
     let other_video = r#"[{"key":"video","desc":"Display","info":null}]"#;
     let audio = r#"[{"key":"audio","desc":"Audio","info":null}]"#;
-    let option = format!("[{}]", option_json("alpha", None, TWO_VALUES));
+    let option = format!("[{}]", option_json("alpha", Some("off"), TWO_VALUES));
     let first = core_options_with("none", "none", video, &option);
     let same = core_options_with("none", "none", video, "[]");
     let extra = core_options_with("none", "none", audio, "[]");
@@ -94,7 +94,7 @@ fn merge_core_unions_categories_and_rejects_conflicting_category_keys() {
 #[test]
 fn merge_core_resolves_option_categories_declared_by_another_input() {
     let categories = r#"[{"key":"video","desc":"Video","info":null}]"#;
-    let categorized = r#"[{"key":"alpha","desc":"Alpha","descCategorized":null,"info":null,"infoCategorized":null,"categoryKey":"video","default":null,"values":[{"value":"off","label":null}]}]"#;
+    let categorized = r#"[{"key":"alpha","desc":"Alpha","descCategorized":null,"info":null,"infoCategorized":null,"categoryKey":"video","default":"off","values":[{"value":"off","label":null}]}]"#;
     let declaring = core_options_with("none", "none", categories, "[]");
     let using = core_options_with("none", "none", "[]", categorized);
 
