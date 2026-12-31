@@ -27,11 +27,10 @@ fn preferences_accept_the_documented_grammar() {
         }))
     );
     for exact in [
-        "1920x1080@60.00",
-        "1920x1080@59.94",
-        "1920x1080@50.00i",
-        "720x480@0.01",
-        "65535x65535@999.99",
+        "1920x1080@60",
+        "1280x720@50",
+        "720x480@1",
+        "65535x65535@999",
     ] {
         assert_eq!(
             DisplayPreference::parse(exact),
@@ -48,25 +47,33 @@ fn preferences_reject_malformed_text() {
         "fast",
         "Default",
         "1920x1080",
-        "1920x1080@60",
+        "1920x1080@",
         "1920x1080@60.0",
+        "1920x1080@60.00",
+        "1920x1080@59.94",
         "1920x1080@60.000",
-        "1920x1080@0.00",
-        "1920x1080@60.00x",
-        "1920x1080@60.00ii",
-        "1920x1080@-60.00",
-        "01920x1080@60.00",
-        "0x1080@60.00",
-        "1920x0@60.00",
-        "65536x1080@60.00",
-        "1920X1080@60.00",
+        "1920x1080@50i",
+        "1920x1080@50.00i",
+        "1920x1080@0",
+        "1920x1080@00",
+        "1920x1080@060",
+        "1920x1080@+60",
+        "1920x1080@-60",
+        "1920x1080@60x",
+        "1920x1080@60ii",
+        "1920x1080@4294967296",
+        "01920x1080@60",
+        "0x1080@60",
+        "1920x0@60",
+        "65536x1080@60",
+        "1920X1080@60",
         "max:",
         "max:0x720",
         "max:1920",
-        "max:1920x1080@60.00",
+        "max:1920x1080@60",
         "max: 1920x1080",
         " default",
-        "1920x1080@60.00 ",
+        "1920x1080@60 ",
         "HDMI-A-1",
     ] {
         assert!(DisplayPreference::parse(bad).is_err(), "{bad:?}");
@@ -75,7 +82,7 @@ fn preferences_reject_malformed_text() {
 
 #[test]
 fn an_exact_mode_is_valid_without_knowing_the_display() {
-    assert!(DisplayPreference::parse("3840x2160@30.00").is_ok());
+    assert!(DisplayPreference::parse("3840x2160@30").is_ok());
 }
 
 #[test]
@@ -99,7 +106,7 @@ fn a_full_section_parses() {
     let decl = section(
         r#"{"accept": ["1920x1080", "1280x720"], "default": "max:1920x1080",
             "presets": [{"value": "max:1280x720", "label": "Up to 720p"},
-                        {"value": "720x480@60.00", "label": "480p"}]}"#,
+                        {"value": "720x480@60", "label": "480p"}]}"#,
     )
     .unwrap()
     .unwrap();
@@ -113,7 +120,7 @@ fn a_full_section_parses() {
                 label: "Up to 720p".into()
             },
             DisplayPreset {
-                value: "720x480@60.00".into(),
+                value: "720x480@60".into(),
                 label: "480p".into()
             }
         ]

@@ -25,13 +25,13 @@ const BIN: &str = env!("CARGO_BIN_EXE_nitropod");
 const TEMPLATE: &str = "templates/n64/mupen64plus-standalone.json";
 const TOOL_DOCUMENT: &str = "catalog/tools/nitropiectl-1.0.json";
 const STATUS: &str = r#"{"device": {"output": {"name": "HDMI-A-1", "card": "/dev/dri/card1", "index": 0},
-  "mode": {"id": "1920x1080@60.00"},
-  "validModes": [{"id": "1920x1080@60.00", "width": 1920, "height": 1080},
-                 {"id": "1280x720@60.00", "width": 1280, "height": 720}]},
+  "mode": {"id": "1920x1080@60"},
+  "validModes": [{"id": "1920x1080@60", "width": 1920, "height": 1080},
+                 {"id": "1280x720@60", "width": 1280, "height": 720}]},
   "problem": null}"#;
 const RESOLVE: &str = r#"{"output": {"name": "HDMI-A-1", "card": "/dev/dri/card1", "index": 0},
-  "mode": {"id": "1280x720@60.00", "width": 1280, "height": 720,
-           "refreshMilliHz": 60000, "interlaced": false},
+  "mode": {"id": "1280x720@50", "width": 1280, "height": 720,
+           "refreshHz": 50, "refreshMilliHz": 49950, "interlaced": false},
   "reason": "max"}"#;
 
 const SCRIPT: &str = r#"#!/bin/sh
@@ -249,8 +249,8 @@ fn options_list_the_default_the_presets_and_the_modes_the_display_offers() {
         vec![
             pair("default", "Device default"),
             pair("max:1280x720", "Up to 720p"),
-            pair("1920x1080@60.00", "1920x1080@60.00"),
-            pair("1280x720@60.00", "1280x720@60.00"),
+            pair("1920x1080@60", "1920x1080@60"),
+            pair("1280x720@60", "1280x720@60"),
         ]
     );
     assert_eq!(row.get("value").and_then(Json::as_str), Some("default"));
@@ -264,15 +264,15 @@ fn a_mode_that_is_also_a_preset_is_listed_once() {
     let fixture = fixture("display-options-dedup");
     fixture.display_section(
         r#"{"accept": "any", "default": "default",
-            "presets": [{"value": "1280x720@60.00", "label": "720p"}]}"#,
+            "presets": [{"value": "1280x720@60", "label": "720p"}]}"#,
     );
     let document = options_rows(&fixture);
     assert_eq!(
         choices(display_row(&document)),
         vec![
             pair("default", "Device default"),
-            pair("1280x720@60.00", "720p"),
-            pair("1920x1080@60.00", "1920x1080@60.00"),
+            pair("1280x720@60", "720p"),
+            pair("1920x1080@60", "1920x1080@60"),
         ]
     );
 }
@@ -352,9 +352,9 @@ fn syntactically_valid_preferences_are_compatible_even_when_the_display_lacks_th
     for value in [
         "default",
         "max:1280x720",
-        "1280x720@60.00",
-        "3840x2160@30.00",
-        "1920x1080@50.00i",
+        "1280x720@60",
+        "3840x2160@30",
+        "1920x1080@50",
     ] {
         let document = validation(&fixture, &format!(r#"{{"display": "{value}"}}"#));
         assert_eq!(
@@ -380,6 +380,12 @@ fn malformed_preferences_are_value_not_allowed_with_a_reset_to_the_default() {
         "",
         "HDMI-A-1",
         "1920x1080@60.0",
+        "1920x1080@60.00",
+        "1920x1080@59.94",
+        "1920x1080@50i",
+        "1920x1080@50.00i",
+        "1920x1080@0",
+        "1920x1080@060",
     ] {
         let document = validation(&fixture, &format!(r#"{{"display": "{value}"}}"#));
         assert_eq!(
@@ -439,7 +445,7 @@ fn repair_drops_an_invalid_preference_and_keeps_a_valid_one() {
         validated.get("status").and_then(Json::as_str),
         Some("compatible")
     );
-    let config = write_config(&fixture, r#"{"display": "3840x2160@30.00"}"#);
+    let config = write_config(&fixture, r#"{"display": "3840x2160@30"}"#);
     let kept = success(command(
         &fixture,
         &["repair", "--system", "n64", "--config", &config],
@@ -448,7 +454,7 @@ fn repair_drops_an_invalid_preference_and_keeps_a_valid_one() {
         kept.get("selection")
             .and_then(|selection| selection.get("display"))
             .and_then(Json::as_str),
-        Some("3840x2160@30.00")
+        Some("3840x2160@30")
     );
 }
 
@@ -472,6 +478,14 @@ fn malformed_display_sections_are_refused_when_the_root_loads() {
             "display.accept",
         ),
         (r#"{"accept": "any", "default": "fast"}"#, "display.default"),
+        (
+            r#"{"accept": "any", "default": "1920x1080@60.00"}"#,
+            "display.default",
+        ),
+        (
+            r#"{"accept": "any", "default": "default", "presets": [{"value": "1920x1080@50i", "label": "x"}]}"#,
+            "display.presets",
+        ),
         (
             r#"{"accept": "any", "default": "default", "extra": 1}"#,
             "extra",
@@ -537,10 +551,11 @@ fn launch_passes_the_resolved_display_to_the_handlers_through_the_effective_conf
     assert_eq!(
         resolved.mode,
         DisplayMode {
-            id: "1280x720@60.00".into(),
+            id: "1280x720@50".into(),
             width: 1280,
             height: 720,
-            refresh_milli_hz: 60000,
+            refresh_hz: 50,
+            refresh_milli_hz: 49950,
             interlaced: false
         }
     );
@@ -616,7 +631,7 @@ fn preset_without_display() -> Preset {
 
 #[test]
 fn launch_reports_why_the_display_could_not_be_resolved() {
-    let cases: [(&str, Breakage, &str); 6] = [
+    let cases: [(&str, Breakage, &str); 8] = [
         (
             "tool missing",
             |fixture| fixture.remove_tool(),
@@ -651,6 +666,21 @@ fn launch_reports_why_the_display_could_not_be_resolved() {
                 )
             },
             "\"index\" is not a number",
+        ),
+        (
+            "refreshHz is missing",
+            |fixture| fixture.set("resolve.json", &RESOLVE.replace("\"refreshHz\": 50, ", "")),
+            "has no \"refreshHz\"",
+        ),
+        (
+            "refreshHz is not a number",
+            |fixture| {
+                fixture.set(
+                    "resolve.json",
+                    &RESOLVE.replace("\"refreshHz\": 50", "\"refreshHz\": \"50\""),
+                )
+            },
+            "\"refreshHz\" is not a number",
         ),
         (
             "interlaced is not a boolean",

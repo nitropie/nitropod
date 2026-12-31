@@ -1,7 +1,7 @@
 //! Display mode preferences and the template `display` section.
 //!
-//! A preference is `default`, an exact canonical mode id (`WxH@R` with two decimals and an
-//! optional `i` suffix) or `max:WxH`. The grammar is syntactic only: an exact mode that the
+//! A preference is `default`, an exact canonical mode id (`WxH@R` with `R` a positive
+//! whole number of hertz) or `max:WxH`. The grammar is syntactic only: an exact mode that the
 //! current display does not offer is still a valid preference, because presets are portable
 //! across displays and resolve at launch. Output names never appear in a preference.
 
@@ -66,20 +66,12 @@ pub enum DisplayPreference {
 fn validate_mode_id(text: &str) -> Result<(), String> {
     let bad = || {
         format!(
-            "\"{}\" is not a canonical mode id (WxH@R with two decimals, an i suffix for interlaced)",
+            "\"{}\" is not a canonical mode id (WxH@R with R a positive whole number of hertz)",
             text
         )
     };
     let (size, rate) = text.split_once('@').ok_or_else(bad)?;
-    let rate = rate.strip_suffix('i').unwrap_or(rate);
-    let (whole, fraction) = rate.split_once('.').ok_or_else(bad)?;
-    let fraction_ok = fraction.len() == 2 && fraction.bytes().all(|byte| byte.is_ascii_digit());
-    let hundredths = canonical_number(whole)
-        .and_then(|whole| whole.checked_mul(100))
-        .zip(fraction_ok.then(|| fraction.parse::<u32>().ok()).flatten())
-        .and_then(|(whole, fraction)| whole.checked_add(fraction))
-        .ok_or_else(bad)?;
-    if hundredths == 0 {
+    if canonical_number(rate).filter(|rate| *rate > 0).is_none() {
         return Err(bad());
     }
     DisplaySize::parse(size).map_err(|_| bad())?;
@@ -100,7 +92,7 @@ impl DisplayPreference {
             .map(|()| DisplayPreference::Exact(text.to_string()))
             .map_err(|error| {
                 format!(
-                    "\"{}\" is not a display preference (default, WxH@R[i] or max:WxH): {}",
+                    "\"{}\" is not a display preference (default, WxH@R or max:WxH): {}",
                     text, error
                 )
             })

@@ -59,8 +59,10 @@ choices with their labels. The selection lives at the path `display` and holds
 a preference:
 
 - `default`: the device mode.
-- `WxH@R[i]`: an exact mode with the refresh rate in hertz to two decimals and
-  an `i` suffix for interlaced modes, for example `1920x1080@59.94`.
+- `WxH@R`: an exact mode with `R` the refresh rate in whole hertz, a positive
+  integer without sign, leading zeros or decimals, for example `1920x1080@60`
+  (also the id of a 59.94 Hz mode). Decimal rates (`@60.00`, `@59.94`) and
+  interlaced ids (`@50i`) are refused.
 - `max:WxH`: the largest mode within `W`x`H`.
 
 Width and height are 1 to 65535. Only the syntax is checked: an exact mode

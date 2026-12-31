@@ -25,6 +25,8 @@ pub struct DisplayMode {
     pub id: String,
     pub width: u32,
     pub height: u32,
+    /// The refresh rate in whole hertz, the number in `id`.
+    pub refresh_hz: u32,
     pub refresh_milli_hz: u32,
     pub interlaced: bool,
 }

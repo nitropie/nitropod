@@ -97,6 +97,7 @@ pub(crate) fn resolve(
             id: text(mode, "id", "mode")?,
             width: number(mode, "width", "mode")?,
             height: number(mode, "height", "mode")?,
+            refresh_hz: number(mode, "refreshHz", "mode")?,
             refresh_milli_hz: number(mode, "refreshMilliHz", "mode")?,
             interlaced: field(mode, "interlaced", "mode")?
                 .as_bool()
