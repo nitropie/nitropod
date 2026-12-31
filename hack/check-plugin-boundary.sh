@@ -3,7 +3,6 @@ set -euo pipefail
 
 repo=${PLUGIN_BOUNDARY_REPO:-$(git rev-parse --show-toplevel)}
 cd "$repo"
-allowlist=${PLUGIN_BOUNDARY_ALLOWLIST:-hack/plugin-boundary-allowlist.txt}
 
 scan=(src tests schemas tools nix docs)
 exempt=(
@@ -87,31 +86,21 @@ scan_tokens core-specialization-vice "$(words_regex vice)" \
   ":(exclude,glob)src/plugins/retroarch/cores/vice*" \
   ":(exclude,glob)src/plugins/retroarch/cores/vice*/**" \
   ":(exclude)tests/plugins/retroarch" \
+  ":(exclude)docs/plugins/retroarch.md" \
   ":(exclude,glob)nix/checks/plugins/retroarch/**"
 scan_tokens core-specialization-prboom "$(words_regex prboom)" \
   ":(exclude)src/plugins/retroarch/cores/mod.rs" \
   ":(exclude,glob)src/plugins/retroarch/cores/prboom*" \
   ":(exclude,glob)src/plugins/retroarch/cores/prboom*/**" \
   ":(exclude)tests/plugins/retroarch" \
+  ":(exclude)docs/plugins/retroarch.md" \
   ":(exclude,glob)nix/checks/plugins/retroarch/**"
-
-cut -f1 "$work/findings" | sort -u >"$work/violations"
-if [ -f "$allowlist" ]; then
-  grep -v '^[[:space:]]*$' "$allowlist" | sort -u >"$work/allowed" || true
-else
-  : >"$work/allowed"
-fi
 
 status=0
 while IFS= read -r file; do
   labels=$(awk -F'\t' -v file="$file" '$1 == file { print $2 }' "$work/findings" | sort -u | paste -sd, -)
   echo "check-plugin-boundary: $file names $labels outside its plugin directory" >&2
   status=1
-done < <(comm -23 "$work/violations" "$work/allowed")
-
-while IFS= read -r file; do
-  echo "check-plugin-boundary: stale allowlist entry $file no longer violates the boundary" >&2
-  status=1
-done < <(comm -13 "$work/violations" "$work/allowed")
+done < <(cut -f1 "$work/findings" | sort -u)
 
 exit "$status"

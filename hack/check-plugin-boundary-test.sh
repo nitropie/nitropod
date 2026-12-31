@@ -9,8 +9,6 @@ repo="$work/repo"
 mkdir "$repo"
 git -C "$repo" init -q
 export PLUGIN_BOUNDARY_REPO="$repo"
-export PLUGIN_BOUNDARY_ALLOWLIST="$work/allowlist.txt"
-: >"$PLUGIN_BOUNDARY_ALLOWLIST"
 
 failures=0
 
@@ -51,14 +49,8 @@ write src/core.rs 'pub fn neutral() {}'
 expect_pass "neutral file passes"
 
 write src/core.rs 'struct RetroarchTemplate;'
-expect_fail "new violation outside the allowlist fails" "src/core.rs"
-
-echo src/core.rs >"$PLUGIN_BOUNDARY_ALLOWLIST"
-expect_pass "allowlisted violation passes"
-
+expect_fail "violation outside a plugin directory fails" "src/core.rs"
 write src/core.rs 'pub fn neutral() {}'
-expect_fail "stale allowlist entry fails" "stale allowlist entry src/core.rs"
-: >"$PLUGIN_BOUNDARY_ALLOWLIST"
 
 write src/plugins/retroarch/mod.rs 'struct RetroarchTemplate;'
 expect_pass "plugin directory may name its own engine"
@@ -130,6 +122,13 @@ rm "$repo/nix/lib/other.nix"
 
 write nix/checks/plugins/retroarch/lib.nix 'vice = 1; prboom = 1;'
 expect_pass "retroarch check fixtures may name core specializations"
+
+write docs/plugins/retroarch.md 'vice and prboom'
+expect_pass "retroarch documentation may name core specializations"
+
+write docs/plugins/generic.md 'vice'
+expect_fail "core specialization in another plugin page fails" "docs/plugins/generic.md"
+rm "$repo/docs/plugins/generic.md"
 
 write nix/lib/plugins/retroarch.nix 'vice = 1;'
 expect_fail "core specialization in the retroarch nix library fails" "nix/lib/plugins/retroarch.nix"

@@ -9,6 +9,17 @@ and devenv workflow in [README.md](README.md).
 The crate lives at the repository root: `Cargo.toml`, `Cargo.lock`, `src/`,
 `tests/` and `schemas/`.
 
+Each engine plugin (`retroarch`, `generic`, `ioquake3`, `yquake2`) owns one
+directory in every tree that has plugin content:
+
+- `src/plugins/<plugin>/`
+- `schemas/plugins/<plugin>/`
+- `tools/plugins/<plugin>/`
+- `tests/plugins/<plugin>/`
+- `nix/lib/plugins/<plugin>.nix`, `nix/tools/plugins/<plugin>/` and
+  `nix/checks/plugins/<plugin>/`
+- `docs/plugins/<plugin>.md`
+
 - `src/lib.rs` is the library facade. `src/main.rs` is a thin binary that parses
   process arguments, calls `nitropod::run_cli` and exits with its result.
 - Modules form six layers. A module may import only modules in a lower layer
@@ -40,8 +51,11 @@ The crate lives at the repository root: `Cargo.toml`, `Cargo.lock`, `src/`,
   module importing a plugin directly, is a review rejection.
 - `hack/check-plugin-boundary.sh` enforces the naming side of the rule: an
   engine or RetroArch core specialization token outside its plugin directory
-  fails unless the file is listed in `hack/plugin-boundary-allowlist.txt`.
-  Moves remove entries from that list; do not add new ones.
+  fails. The only exempt files are the registry (`src/plugins/mod.rs`),
+  `src/lib.rs`, `nix/lib/default.nix`, `tests/support`, `tests/fixtures` and
+  the top-level `tests/*.rs` cross-plugin tests. Nothing else is
+  exempt: move the code into the plugin directory or make it engine-neutral.
+  Its own test is `hack/check-plugin-boundary-test.sh`.
 - There is no `utils` or `helpers` module. A helper belongs in the module that
   uses it; a helper used by several modules moves to the lowest module all of
   them may import.
@@ -66,6 +80,11 @@ change explicitly updates the contract.
   `tests/plugins/<plugin>/main.rs`, declared as a `[[test]]` target in
   `Cargo.toml`. Plugin crates reuse `tests/support` through a `#[path]` module.
   Cross-plugin tests stay in `tests/`.
+- The Nix checks follow the same pattern: `nix/checks/lib.nix`,
+  `alias-ref.nix` and `overlay.nix` and their Python scripts are
+  engine-neutral aggregators. Each plugin adds its fixtures and assertions
+  in `nix/checks/plugins/<plugin>/` and the flake lists the plugins. Do not
+  put an engine's assertions in a core check file.
 - Keep tests deterministic and offline. Use the support helpers in `tests/`
   for temporary directories and JSON fixtures.
 - Test-only code stays behind `#[cfg(test)]` or under `tests/` and must never
@@ -84,7 +103,9 @@ git grep -inE '(^|[^[:alnum:]_])(nix|nixos)([^[:alnum:]_]|$)|/nix/' -- \
   src tests schemas
 ```
 
-Include `man`, `tools` and `docs` in the paths when those directories exist. Packaging, flake
+Include `man`, `tools` and `docs` in the paths when those directories exist;
+plugin documentation under `docs/plugins/` is covered by both boundary checks
+and must not mention Nix. Packaging, flake
 definitions and appliance wiring belong outside `src/`, `tests/` and
 `schemas/`.
 
