@@ -1,14 +1,12 @@
 //! Probe patch and add merge tests.
 
-use crate::probe_support;
+use crate::core_options_support;
 
-use nitropod::merge_core;
-
-use probe_support::{assert_merge_error, json, probe, spec};
+use core_options_support::{assert_merge_error, core_options, json, merge_one, spec};
 
 #[test]
 fn merge_core_applies_patches_and_appends_manual_adds_in_order() {
-    let probe = probe(
+    let probe = core_options(
         r#"[
           {
             "key": "first",
@@ -88,7 +86,7 @@ fn merge_core_applies_patches_and_appends_manual_adds_in_order() {
         }
       }
     }"##;
-    let document = merge_core(&spec(add, patch), &probe).expect("merge core");
+    let document = merge_one(&spec(add, patch), &probe).expect("merge core");
     let expected = json(
         r##"{
           "schema": "nitropod.retroarch.core",
@@ -159,7 +157,7 @@ fn merge_core_applies_patches_and_appends_manual_adds_in_order() {
 
 #[test]
 fn merge_core_reports_named_stale_and_redundant_override_errors() {
-    let probe = probe(
+    let probe = core_options(
         r#"[{
           "key": "present",
           "desc": null,

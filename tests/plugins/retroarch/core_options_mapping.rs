@@ -1,15 +1,14 @@
 //! Probe output mapping tests for merge-core.
 
-use crate::probe_support;
+use crate::core_options_support;
 
-use nitropod::merge_core;
 use nitropod::schema;
 
-use probe_support::{json, probe_with, spec};
+use core_options_support::{core_options_with, json, merge_one, spec};
 
 #[test]
 fn merge_core_maps_probe_metadata_labels_defaults_and_preserves_order() {
-    let probe = probe_with(
+    let probe = core_options_with(
         "SET_CORE_OPTIONS_V2_INTL",
         "retro_set_environment",
         r#"[
@@ -79,7 +78,7 @@ fn merge_core_maps_probe_metadata_labels_defaults_and_preserves_order() {
           }
         ]"#,
     );
-    let document = merge_core(&spec("[]", "{}"), &probe).expect("merge core");
+    let document = merge_one(&spec("[]", "{}"), &probe).expect("merge core");
     let expected = json(
         r#"{
           "schema": "nitropod.retroarch.core",
@@ -192,8 +191,8 @@ fn merge_core_accepts_every_probe_callback_shape() {
         ("SET_CORE_OPTIONS_V2_INTL", "retro_set_environment"),
         ("SET_CORE_OPTIONS_V2", "retro_init"),
     ] {
-        let probe = probe_with(callback, phase, "[]", options);
-        let document = merge_core(&spec("[]", "{}"), &probe)
+        let probe = core_options_with(callback, phase, "[]", options);
+        let document = merge_one(&spec("[]", "{}"), &probe)
             .unwrap_or_else(|error| panic!("{} / {}: {}", callback, phase, error));
         assert_eq!(document, expected, "{} / {}", callback, phase);
     }

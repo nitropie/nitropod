@@ -677,11 +677,12 @@ static bool write_document(FILE *output, const struct probe_capture *value) {
    bool empty = value->option_count == 0;
    const char *callback = empty || value->callback == NULL ? "none" : value->callback;
    const char *phase = empty || value->phase == NULL ? "none" : value->phase;
-   if (fputs("{\"schema\":\"nitropod.retroarch.core-probe\",\"version\":1,\"callback\":", output) == EOF
+   if (fputs("{\"schema\":\"nitropod.retroarch.core-options\",\"version\":1,"
+             "\"metadata\":{\"extraction\":\"probe\",\"callback\":", output) == EOF
          || !write_json_string(output, callback)
          || fputs(",\"phase\":", output) == EOF
          || !write_json_string(output, phase)
-         || fputs(",\"categories\":[", output) == EOF)
+         || fputs("},\"categories\":[", output) == EOF)
       return false;
    if (!empty) {
       for (index = 0; index < value->category_count; index++) {

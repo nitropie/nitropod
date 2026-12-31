@@ -1,16 +1,16 @@
-//! Shared merge-core test document helpers.
+//! Shared core-options and merge-core test document helpers.
 
 #![allow(dead_code)]
 
 use nitropod::json::{parse, Json};
-use nitropod::{merge_core, ProbeError};
+use nitropod::{merge_core, MergeCoreError};
 
 pub fn json(text: &str) -> Json {
     parse(text).unwrap_or_else(|error| panic!("invalid test JSON: {}", error))
 }
 
-pub fn probe(options_json: &str) -> Json {
-    probe_with(
+pub fn core_options(options_json: &str) -> Json {
+    core_options_with(
         "SET_CORE_OPTIONS_V2_INTL",
         "retro_set_environment",
         "[]",
@@ -18,15 +18,23 @@ pub fn probe(options_json: &str) -> Json {
     )
 }
 
-pub fn probe_with(callback: &str, phase: &str, categories_json: &str, options_json: &str) -> Json {
+pub fn core_options_with(
+    callback: &str,
+    phase: &str,
+    categories_json: &str,
+    options_json: &str,
+) -> Json {
     let mut document = Json::object();
     document.insert(
         "schema",
-        Json::String("nitropod.retroarch.core-probe".to_string()),
+        Json::String("nitropod.retroarch.core-options".to_string()),
     );
     document.insert("version", Json::Number(1));
-    document.insert("callback", Json::String(callback.to_string()));
-    document.insert("phase", Json::String(phase.to_string()));
+    let mut metadata = Json::object();
+    metadata.insert("extraction", Json::String("probe".to_string()));
+    metadata.insert("callback", Json::String(callback.to_string()));
+    metadata.insert("phase", Json::String(phase.to_string()));
+    document.insert("metadata", metadata);
     document.insert("categories", json(categories_json));
     document.insert("options", json(options_json));
     document
@@ -77,15 +85,48 @@ pub fn manual_add_json(key: &str, default: &str) -> String {
     )
 }
 
-pub fn merge_error(spec: &Json, probe: &Json) -> ProbeError {
-    match merge_core(spec, probe) {
+pub fn merge_error(spec: &Json, core_options: &Json) -> MergeCoreError {
+    merge_error_all(spec, std::slice::from_ref(core_options))
+}
+
+pub fn merge_error_all(spec: &Json, core_options: &[Json]) -> MergeCoreError {
+    match merge_core(spec, core_options) {
         Ok(document) => panic!("expected merge error, got {}", document.to_compact_string()),
         Err(error) => error,
     }
 }
 
-pub fn assert_merge_error(spec: &Json, probe: &Json, expected_code: &str, expected_parts: &[&str]) {
-    let error = merge_error(spec, probe);
+pub fn merge_one(spec: &Json, core_options: &Json) -> Result<Json, MergeCoreError> {
+    merge_core(spec, std::slice::from_ref(core_options))
+}
+
+pub fn assert_merge_error(
+    spec: &Json,
+    core_options: &Json,
+    expected_code: &str,
+    expected_parts: &[&str],
+) {
+    assert_error_parts(
+        merge_error(spec, core_options),
+        expected_code,
+        expected_parts,
+    );
+}
+
+pub fn assert_merge_error_all(
+    spec: &Json,
+    core_options: &[Json],
+    expected_code: &str,
+    expected_parts: &[&str],
+) {
+    assert_error_parts(
+        merge_error_all(spec, core_options),
+        expected_code,
+        expected_parts,
+    );
+}
+
+fn assert_error_parts(error: MergeCoreError, expected_code: &str, expected_parts: &[&str]) {
     assert_eq!(
         error.code(),
         expected_code,

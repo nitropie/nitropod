@@ -852,7 +852,7 @@ let
         mkdir -p "$TMPDIR/home" "$TMPDIR/config" "$TMPDIR/data" "$TMPDIR/cache" "$TMPDIR/state" "$TMPDIR/runtime"
         chmod 700 "$TMPDIR/runtime"
         HOME="$TMPDIR/home" XDG_CONFIG_HOME="$TMPDIR/config" XDG_DATA_HOME="$TMPDIR/data" XDG_CACHE_HOME="$TMPDIR/cache" XDG_STATE_HOME="$TMPDIR/state" XDG_RUNTIME_DIR="$TMPDIR/runtime" ${escapeShellArg probeBinary} --timeout ${toString probeOptions.timeout}${optionalString probeOptions.allowInit " --allow-init"} --output "$TMPDIR/probe.json" ${escapeShellArg base.library'}
-        HOME="$TMPDIR/home" XDG_CONFIG_HOME="$TMPDIR/config" XDG_DATA_HOME="$TMPDIR/data" XDG_CACHE_HOME="$TMPDIR/cache" XDG_STATE_HOME="$TMPDIR/state" XDG_RUNTIME_DIR="$TMPDIR/runtime" ${escapeShellArg nitropodBinary} retroarch merge-core --spec ${escapeShellArg "${specFile}"} --probe "$TMPDIR/probe.json" --output "$out"
+        HOME="$TMPDIR/home" XDG_CONFIG_HOME="$TMPDIR/config" XDG_DATA_HOME="$TMPDIR/data" XDG_CACHE_HOME="$TMPDIR/cache" XDG_STATE_HOME="$TMPDIR/state" XDG_RUNTIME_DIR="$TMPDIR/runtime" ${escapeShellArg nitropodBinary} retroarch merge-core --output "$out" ${escapeShellArg "${specFile}"} "$TMPDIR/probe.json"
       '';
       optionRef =
         key:

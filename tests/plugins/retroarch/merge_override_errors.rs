@@ -1,12 +1,12 @@
 //! Malformed add override and final merged option validation tests.
 
-use crate::probe_support;
+use crate::core_options_support;
 
-use probe_support::{assert_merge_error, manual_add_json, option_json, probe, spec};
+use core_options_support::{assert_merge_error, core_options, manual_add_json, option_json, spec};
 
 #[test]
 fn merge_core_rejects_malformed_add_entries_and_overlaps() {
-    let probe = probe(&format!(
+    let probe = core_options(&format!(
         "[{}]",
         option_json(
             "present",
@@ -75,7 +75,7 @@ fn merge_core_rejects_malformed_add_entries_and_overlaps() {
 
 #[test]
 fn merge_core_rejects_invalid_patch_apply_action_shapes() {
-    let probe = probe(&format!(
+    let probe = core_options(&format!(
         "[{}]",
         option_json("present", Some("one"), r#"[{"value":"one","label":null}]"#)
     ));
@@ -94,7 +94,7 @@ fn merge_core_rejects_invalid_patch_apply_action_shapes() {
 
 #[test]
 fn merge_core_rejects_invalid_defaults_apply_and_value_labels_after_patch() {
-    let plain_probe = probe(&format!(
+    let plain_probe = core_options(&format!(
         "[{}]",
         option_json(
             "present",
@@ -127,7 +127,7 @@ fn merge_core_rejects_invalid_defaults_apply_and_value_labels_after_patch() {
         &["present", "valueLabels", "ghost", "not one of its values"],
     );
 
-    let labeled_probe = probe(&format!(
+    let labeled_probe = core_options(&format!(
         "[{}]",
         option_json(
             "present",

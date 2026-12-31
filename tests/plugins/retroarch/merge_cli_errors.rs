@@ -2,20 +2,20 @@
 
 use crate::support;
 
-use crate::probe_support;
+use crate::core_options_support;
 
-use crate::probe_cli_support;
+use crate::merge_cli_support;
 
 use nitropod::json::Json;
 
 use std::fs;
 
-use probe_cli_support::{error_document, merge_args, run_binary, write_inputs};
-use probe_support::{probe, spec};
+use core_options_support::{core_options, spec};
+use merge_cli_support::{error_document, merge_args, run_binary, write_inputs};
 use support::TempRoot;
 
 fn simple_merge_documents() -> (Json, Json) {
-    let probe_doc = probe(
+    let probe_doc = core_options(
         r#"[{
           "key": "video_driver",
           "desc": "Video driver",
@@ -36,7 +36,7 @@ fn simple_merge_documents() -> (Json, Json) {
 
 #[test]
 fn merge_core_cli_reports_read_parse_and_schema_errors_with_paths() {
-    let scratch = TempRoot::from_fixture("probe-cli-input-errors");
+    let scratch = TempRoot::from_fixture("merge-cli-input-errors");
     let (spec_doc, probe_doc) = simple_merge_documents();
     let (spec_path, _probe_path) = write_inputs(&scratch, "errors", &spec_doc, &probe_doc);
 
@@ -97,49 +97,22 @@ fn merge_core_cli_reports_read_parse_and_schema_errors_with_paths() {
 
 #[test]
 fn merge_core_cli_rejects_reserved_flag_tokens_as_missing_values() {
-    let scratch = TempRoot::from_fixture("probe-cli-reserved-values");
+    let scratch = TempRoot::from_fixture("merge-cli-reserved-values");
     let (_spec_doc, probe_doc) = simple_merge_documents();
     let (spec_path, probe_path) = write_inputs(&scratch, "reserved", &_spec_doc, &probe_doc);
     let spec = spec_path.display().to_string();
     let probe = probe_path.display().to_string();
-    let cases = [
-        (
-            vec![
-                "retroarch".to_string(),
-                "merge-core".to_string(),
-                "--spec".to_string(),
-                spec.clone(),
-                "--probe".to_string(),
-                probe.clone(),
-                "--output".to_string(),
-                "--root".to_string(),
-            ],
-            "--output",
-        ),
-        (
-            vec![
-                "retroarch".to_string(),
-                "merge-core".to_string(),
-                "--spec".to_string(),
-                "--root".to_string(),
-                "--probe".to_string(),
-                probe,
-            ],
-            "--spec",
-        ),
-        (
-            vec![
-                "retroarch".to_string(),
-                "merge-core".to_string(),
-                "--spec".to_string(),
-                spec.clone(),
-                "--probe".to_string(),
-                "--spec".to_string(),
-                spec,
-            ],
-            "--probe",
-        ),
-    ];
+    let cases = [(
+        vec![
+            "retroarch".to_string(),
+            "merge-core".to_string(),
+            spec,
+            probe,
+            "--output".to_string(),
+            "--root".to_string(),
+        ],
+        "--output",
+    )];
     for (args, flag) in cases {
         let error = error_document(run_binary(&scratch, &args));
         assert_eq!(error.get("code").and_then(Json::as_str), Some("usage"));
@@ -157,7 +130,7 @@ fn merge_core_cli_rejects_reserved_flag_tokens_as_missing_values() {
 
 #[test]
 fn merge_core_cli_rejects_probe_origin_in_add_entries() {
-    let scratch = TempRoot::from_fixture("probe-cli-add-origin");
+    let scratch = TempRoot::from_fixture("merge-cli-add-origin");
     let (_spec_doc, probe_doc) = simple_merge_documents();
     let bad_spec = spec(
         r#"[{
@@ -194,7 +167,7 @@ fn merge_core_cli_rejects_probe_origin_in_add_entries() {
 
 #[test]
 fn merge_core_cli_reports_named_errors_without_touching_output_file() {
-    let base_probe = probe(
+    let base_probe = core_options(
         r#"[{
           "key": "present",
           "desc": null,
@@ -240,7 +213,7 @@ fn merge_core_cli_reports_named_errors_without_touching_output_file() {
         ),
     ];
     for (tag, spec_doc, probe_doc, expected_code, expected_part) in cases {
-        let scratch = TempRoot::from_fixture(&format!("probe-cli-{}", tag));
+        let scratch = TempRoot::from_fixture(&format!("merge-cli-{}", tag));
         let (spec_path, probe_path) = write_inputs(&scratch, tag, &spec_doc, &probe_doc);
         let output_path = scratch.path().join("sentinel-output.json");
         fs::write(&output_path, b"keep").expect("write output sentinel");

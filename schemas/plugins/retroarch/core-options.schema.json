@@ -1,32 +1,26 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:nitropie:nitropod:retroarch.core-probe:1",
-  "title": "nitropod RetroArch core probe output",
+  "$id": "urn:nitropie:nitropod:retroarch.core-options:1",
+  "title": "nitropod RetroArch core options",
   "type": "object",
   "required": [
     "schema",
     "version",
-    "callback",
-    "phase",
+    "metadata",
     "categories",
     "options"
   ],
   "additionalProperties": false,
   "properties": {
-    "schema": { "const": "nitropod.retroarch.core-probe" },
+    "schema": { "const": "nitropod.retroarch.core-options" },
     "version": { "const": 1 },
-    "callback": {
-      "enum": [
-        "none",
-        "SET_VARIABLES",
-        "SET_CORE_OPTIONS",
-        "SET_CORE_OPTIONS_INTL",
-        "SET_CORE_OPTIONS_V2",
-        "SET_CORE_OPTIONS_V2_INTL"
-      ]
-    },
-    "phase": {
-      "enum": ["none", "retro_set_environment", "retro_init"]
+    "metadata": {
+      "type": "object",
+      "required": ["extraction"],
+      "additionalProperties": { "type": "string" },
+      "properties": {
+        "extraction": { "type": "string", "minLength": 1 }
+      }
     },
     "categories": {
       "type": "array",

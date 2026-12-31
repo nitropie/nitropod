@@ -1,13 +1,14 @@
 //! Strict template-to-core rule option validation tests.
 
+mod core_options_mapping;
+mod core_options_schema;
+mod core_options_validation;
 mod engines;
-mod probe_cli;
-mod probe_cli_errors;
-mod probe_mapping;
-mod probe_override_errors;
-mod probe_patch;
-mod probe_schema;
-mod probe_validation;
+mod merge_cli;
+mod merge_cli_errors;
+mod merge_multi;
+mod merge_override_errors;
+mod merge_patch;
 mod retroarch;
 mod template_core_options;
 mod value_labels;
@@ -15,11 +16,11 @@ mod value_labels;
 #[path = "../../support/mod.rs"]
 mod support;
 
-#[path = "../../support/probe.rs"]
-mod probe_support;
+#[path = "../../support/core_options.rs"]
+mod core_options_support;
 
-#[path = "../../support/probe_cli.rs"]
-mod probe_cli_support;
+#[path = "../../support/merge_cli.rs"]
+mod merge_cli_support;
 
 #[path = "../../support/json.rs"]
 mod support_json;

@@ -42,7 +42,7 @@ pub use plugins::generic::{
     GENERIC_TEMPLATE_SCHEMA_ID,
 };
 pub use plugins::ioquake3::{Ioquake3Template, IOQUAKE3_TEMPLATE_SCHEMA_ID};
-pub use plugins::retroarch::{merge_core, ProbeError};
+pub use plugins::retroarch::{merge_core, MergeCoreError};
 pub use plugins::retroarch::{
     ConfigExposure, ConfigPlacement, CoreChoices, CoreFlavor, CoreMetadata, DistributionMetadata,
     RetroarchCore, RetroarchDistribution, RetroarchTemplate, RETROARCH_CORE_SCHEMA_ID,

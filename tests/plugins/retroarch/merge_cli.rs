@@ -2,22 +2,21 @@
 
 use crate::support;
 
-use crate::probe_support;
+use crate::core_options_support;
 
-use crate::probe_cli_support;
+use crate::merge_cli_support;
 
 use nitropod::json::{parse, Json};
-use nitropod::merge_core;
 
 use std::fs;
 use std::path::PathBuf;
 
-use probe_cli_support::{error_document, merge_args, run_binary, success_document, write_inputs};
-use probe_support::{probe, spec};
+use core_options_support::{core_options, merge_one, spec};
+use merge_cli_support::{error_document, merge_args, run_binary, success_document, write_inputs};
 use support::TempRoot;
 
 fn simple_merge_documents() -> (Json, Json) {
-    let probe_doc = probe(
+    let probe_doc = core_options(
         r#"[{
           "key": "video_driver",
           "desc": "Video driver",
@@ -38,10 +37,10 @@ fn simple_merge_documents() -> (Json, Json) {
 
 #[test]
 fn merge_core_cli_writes_stdout_or_output_file_without_root() {
-    let scratch = TempRoot::from_fixture("probe-cli-output");
+    let scratch = TempRoot::from_fixture("merge-cli-output");
     let (spec_doc, probe_doc) = simple_merge_documents();
     let (spec_path, probe_path) = write_inputs(&scratch, "output", &spec_doc, &probe_doc);
-    let expected = merge_core(&spec_doc, &probe_doc).expect("library merge");
+    let expected = merge_one(&spec_doc, &probe_doc).expect("library merge");
     let expected_text = format!("{}\n", expected.to_pretty_string());
 
     let output = run_binary(&scratch, &merge_args(&spec_path, &probe_path, None));
@@ -59,12 +58,10 @@ fn merge_core_cli_writes_stdout_or_output_file_without_root() {
     let args = vec![
         "retroarch".to_string(),
         "merge-core".to_string(),
-        "--probe".to_string(),
-        probe_path.display().to_string(),
         "--output".to_string(),
         output_path.display().to_string(),
-        "--spec".to_string(),
         spec_path.display().to_string(),
+        probe_path.display().to_string(),
     ];
     let output = run_binary(&scratch, &args);
     assert!(
@@ -84,8 +81,8 @@ fn merge_core_cli_writes_stdout_or_output_file_without_root() {
 
 #[test]
 fn merge_core_cli_zero_options_emits_single_stderr_note_and_succeeds() {
-    let scratch = TempRoot::from_fixture("probe-cli-zero-options");
-    let probe_doc = probe("[]");
+    let scratch = TempRoot::from_fixture("merge-cli-zero-options");
+    let probe_doc = core_options("[]");
     let add = r#"[{
       "key": "manual_only",
       "origin": "manual",
@@ -95,7 +92,7 @@ fn merge_core_cli_zero_options_emits_single_stderr_note_and_succeeds() {
     }]"#;
     let spec_doc = spec(add, "{}");
     let (spec_path, probe_path) = write_inputs(&scratch, "zero", &spec_doc, &probe_doc);
-    let expected = merge_core(&spec_doc, &probe_doc).expect("library merge");
+    let expected = merge_one(&spec_doc, &probe_doc).expect("library merge");
 
     let output = run_binary(&scratch, &merge_args(&spec_path, &probe_path, None));
     assert!(
@@ -131,34 +128,36 @@ fn merge_core_cli_zero_options_emits_single_stderr_note_and_succeeds() {
 
 #[test]
 fn merge_core_cli_rejects_root_with_merge_core_and_usage_errors() {
-    let scratch = TempRoot::from_fixture("probe-cli-root-rejection");
+    let scratch = TempRoot::from_fixture("merge-cli-root-rejection");
     let (spec_doc, probe_doc) = simple_merge_documents();
     let (spec_path, probe_path) = write_inputs(&scratch, "root", &spec_doc, &probe_doc);
     let root = scratch.path().display().to_string();
     let spec = spec_path.display().to_string();
     let probe = probe_path.display().to_string();
 
-    for args in [
-        vec![
-            "--root".to_string(),
-            root.clone(),
-            "retroarch".to_string(),
-            "merge-core".to_string(),
-            "--spec".to_string(),
-            spec.clone(),
-            "--probe".to_string(),
-            probe.clone(),
-        ],
-        vec![
-            "retroarch".to_string(),
-            "merge-core".to_string(),
-            "--root".to_string(),
-            root,
-            "--spec".to_string(),
-            spec.clone(),
-            "--probe".to_string(),
-            probe.clone(),
-        ],
+    for (after_command, args) in [
+        (
+            false,
+            vec![
+                "--root".to_string(),
+                root.clone(),
+                "retroarch".to_string(),
+                "merge-core".to_string(),
+                spec.clone(),
+                probe.clone(),
+            ],
+        ),
+        (
+            true,
+            vec![
+                "retroarch".to_string(),
+                "merge-core".to_string(),
+                "--root".to_string(),
+                root,
+                spec.clone(),
+                probe.clone(),
+            ],
+        ),
     ] {
         let error = error_document(run_binary(&scratch, &args));
         assert_eq!(error.get("code").and_then(Json::as_str), Some("usage"));
@@ -166,7 +165,8 @@ fn merge_core_cli_rejects_root_with_merge_core_and_usage_errors() {
             .get("message")
             .and_then(Json::as_str)
             .expect("message");
-        assert!(message.contains("--root"), "message: {}", message);
+        assert!(message.ends_with("does not accept --root"), "{}", message);
+        assert_eq!(message.contains("merge-core"), after_command);
     }
 
     let error = error_document(run_binary(
@@ -178,16 +178,29 @@ fn merge_core_cli_rejects_root_with_merge_core_and_usage_errors() {
         .get("message")
         .and_then(Json::as_str)
         .expect("message")
-        .contains("--spec"));
+        .contains("<spec.json>"));
+
+    let spec_only = vec![
+        "retroarch".to_string(),
+        "merge-core".to_string(),
+        spec.clone(),
+    ];
+    let error = error_document(run_binary(&scratch, &spec_only));
+    assert_eq!(error.get("code").and_then(Json::as_str), Some("usage"));
+    assert!(error
+        .get("message")
+        .and_then(Json::as_str)
+        .expect("message")
+        .contains("at least one <core-options.json>"));
 
     let duplicate = vec![
         "retroarch".to_string(),
         "merge-core".to_string(),
-        "--spec".to_string(),
-        spec.clone(),
-        "--spec".to_string(),
+        "--output".to_string(),
+        "first.json".to_string(),
+        "--output".to_string(),
+        "second.json".to_string(),
         spec,
-        "--probe".to_string(),
         probe,
     ];
     let error = error_document(run_binary(&scratch, &duplicate));
@@ -196,19 +209,40 @@ fn merge_core_cli_rejects_root_with_merge_core_and_usage_errors() {
         .get("message")
         .and_then(Json::as_str)
         .expect("message")
-        .contains("--spec may be given only once"));
+        .contains("--output may be given only once"));
+    assert!(!scratch.path().join("first.json").exists());
+}
+
+#[test]
+fn merge_core_cli_rejects_the_retired_spec_and_probe_flags() {
+    let scratch = TempRoot::from_fixture("merge-cli-retired-flags");
+    let (spec_doc, probe_doc) = simple_merge_documents();
+    let (spec_path, probe_path) = write_inputs(&scratch, "retired", &spec_doc, &probe_doc);
+    for flag in ["--spec", "--probe"] {
+        let args = vec![
+            "retroarch".to_string(),
+            "merge-core".to_string(),
+            flag.to_string(),
+            spec_path.display().to_string(),
+            probe_path.display().to_string(),
+        ];
+        let error = error_document(run_binary(&scratch, &args));
+        assert_eq!(error.get("code").and_then(Json::as_str), Some("usage"));
+        assert_eq!(
+            error.get("message").and_then(Json::as_str),
+            Some(format!("unexpected argument \"{}\"", flag).as_str())
+        );
+    }
 }
 
 #[test]
 fn top_level_merge_core_is_rejected() {
-    let scratch = TempRoot::from_fixture("probe-cli-top-level");
+    let scratch = TempRoot::from_fixture("merge-cli-top-level");
     let (spec_doc, probe_doc) = simple_merge_documents();
     let (spec_path, probe_path) = write_inputs(&scratch, "top-level", &spec_doc, &probe_doc);
     let args = vec![
         "merge-core".to_string(),
-        "--spec".to_string(),
         spec_path.display().to_string(),
-        "--probe".to_string(),
         probe_path.display().to_string(),
     ];
     let output = run_binary(&scratch, &args);

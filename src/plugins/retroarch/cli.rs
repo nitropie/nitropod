@@ -1,6 +1,7 @@
 //! The `retroarch` command-line group.
 
-use super::probe::{self, InputKind, ProbeError};
+use super::merge_core;
+use super::merge_error::{InputKind, MergeCoreError};
 use crate::json::{self, Json};
 use crate::plugin::{CliGroup, PluginCliError};
 
@@ -35,29 +36,16 @@ fn take_merge_value(
 
 struct MergeCoreArgs {
     spec: PathBuf,
-    probe: PathBuf,
+    core_options: Vec<PathBuf>,
     output: Option<PathBuf>,
 }
 
 fn parse_merge_core(args: &[String]) -> Result<MergeCoreArgs, PluginCliError> {
-    let mut spec = None;
-    let mut probe = None;
+    let mut positional = Vec::new();
     let mut output = None;
     let mut index = 0usize;
     while index < args.len() {
         match args[index].as_str() {
-            "--spec" => {
-                let value = take_merge_value(args, &mut index, "--spec")?;
-                if spec.replace(PathBuf::from(value)).is_some() {
-                    return Err(usage("--spec may be given only once"));
-                }
-            }
-            "--probe" => {
-                let value = take_merge_value(args, &mut index, "--probe")?;
-                if probe.replace(PathBuf::from(value)).is_some() {
-                    return Err(usage("--probe may be given only once"));
-                }
-            }
             "--output" => {
                 let value = take_merge_value(args, &mut index, "--output")?;
                 if output.replace(PathBuf::from(value)).is_some() {
@@ -65,15 +53,26 @@ fn parse_merge_core(args: &[String]) -> Result<MergeCoreArgs, PluginCliError> {
                 }
             }
             "--root" => return Err(usage("merge-core does not accept --root")),
-            argument => return Err(usage(format!("unexpected argument \"{}\"", argument))),
+            argument if argument.starts_with('-') => {
+                return Err(usage(format!("unexpected argument \"{}\"", argument)))
+            }
+            argument => positional.push(PathBuf::from(argument)),
         }
         index += 1;
     }
-    let spec = spec.ok_or_else(|| usage("merge-core requires --spec <file>"))?;
-    let probe = probe.ok_or_else(|| usage("merge-core requires --probe <file>"))?;
+    let mut positional = positional.into_iter();
+    let spec = positional
+        .next()
+        .ok_or_else(|| usage("merge-core requires <spec.json> and <core-options.json>..."))?;
+    let core_options: Vec<PathBuf> = positional.collect();
+    if core_options.is_empty() {
+        return Err(usage(
+            "merge-core requires at least one <core-options.json>",
+        ));
+    }
     Ok(MergeCoreArgs {
         spec,
-        probe,
+        core_options,
         output,
     })
 }
@@ -95,9 +94,9 @@ fn load_merge_json(path: &Path, kind: &str) -> Result<Json, PluginCliError> {
     })
 }
 
-fn probe_error(error: ProbeError, spec: &Path, probe: &Path) -> PluginCliError {
+fn merge_error(error: MergeCoreError, spec: &Path, core_options: &[PathBuf]) -> PluginCliError {
     let path = match error.input() {
-        InputKind::Probe => probe,
+        InputKind::CoreOptions(index) => core_options[index].as_path(),
         InputKind::Spec => spec,
     };
     PluginCliError::new(error.code(), error.to_string()).with_path(path)
@@ -110,9 +109,13 @@ fn execute_merge_core(
 ) -> Result<(), PluginCliError> {
     let args = parse_merge_core(args)?;
     let spec = load_merge_json(&args.spec, "merge spec")?;
-    let probe_input = load_merge_json(&args.probe, "probe output")?;
-    let document = probe::merge_core(&spec, &probe_input)
-        .map_err(|error| probe_error(error, &args.spec, &args.probe))?;
+    let inputs = args
+        .core_options
+        .iter()
+        .map(|path| load_merge_json(path, "core options"))
+        .collect::<Result<Vec<_>, _>>()?;
+    let document = merge_core::merge_core(&spec, &inputs)
+        .map_err(|error| merge_error(error, &args.spec, &args.core_options))?;
     if let Some(output) = &args.output {
         let text = format!("{}\n", document.to_pretty_string());
         fs::write(output, text).map_err(|error| {
@@ -125,11 +128,13 @@ fn execute_merge_core(
     } else {
         write_json(stdout, &document)?;
     }
-    let probe_options_empty = probe_input
-        .get("options")
-        .and_then(Json::as_array)
-        .is_some_and(<[Json]>::is_empty);
-    if probe_options_empty {
+    let options_empty = inputs.iter().all(|input| {
+        input
+            .get("options")
+            .and_then(Json::as_array)
+            .is_some_and(<[Json]>::is_empty)
+    });
+    if options_empty {
         writeln!(stderr, "note: probe reported 0 core options").map_err(|error| {
             PluginCliError::new("io_error", format!("cannot write stderr: {}", error))
         })?;

@@ -1789,16 +1789,16 @@ fn retroarch_core_engine_and_flavors_schema_round_trip_and_merge() {
     .expect("spec json");
     let probe = parse(
         r#"{
-          "schema": "nitropod.retroarch.core-probe",
+          "schema": "nitropod.retroarch.core-options",
           "version": 1,
-          "callback": "none",
-          "phase": "none",
+          "metadata": {"extraction": "probe", "callback": "none", "phase": "none"},
           "categories": [],
           "options": []
         }"#,
     )
     .expect("probe json");
-    let merged = nitropod::merge_core(&spec, &probe).expect("merge preserves engine/flavors");
+    let merged = nitropod::merge_core(&spec, std::slice::from_ref(&probe))
+        .expect("merge preserves engine/flavors");
     assert_eq!(
         merged.get("engine"),
         Some(&Json::String("vice".to_string()))
@@ -1916,9 +1916,9 @@ const SCHEMA_FILES: [(&str, &str, &str); 19] = [
         "schemas/plugins/retroarch/core.schema.json",
     ),
     (
-        "probe-output",
-        "nitropod.retroarch.core-probe",
-        "schemas/plugins/retroarch/core-probe.schema.json",
+        "retroarch-core-options",
+        "nitropod.retroarch.core-options",
+        "schemas/plugins/retroarch/core-options.schema.json",
     ),
     (
         "retroarch-template",

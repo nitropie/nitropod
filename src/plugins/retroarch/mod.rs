@@ -5,10 +5,12 @@ mod catalog;
 mod cli;
 mod config_layout;
 mod core_document;
+mod core_options;
 pub(crate) mod cores;
 mod distribution;
 mod handler;
-mod probe;
+mod merge_core;
+mod merge_error;
 mod rows;
 mod template;
 mod validate;
@@ -23,7 +25,8 @@ pub use distribution::{ConfigPlacement, DistributionMetadata, RetroarchDistribut
 #[cfg(test)]
 pub(crate) use handler::compose_retroarch_with_registry;
 pub(crate) use handler::RetroarchComposer;
-pub use probe::{merge_core, ProbeError};
+pub use merge_core::merge_core;
+pub use merge_error::MergeCoreError;
 pub(crate) use rows::options_for_template;
 pub use template::{ConfigExposure, CoreChoices, RetroarchTemplate};
 pub(crate) use validate::validate_templates;
@@ -41,8 +44,8 @@ pub const RETROARCH_CORE_SCHEMA: &str =
     include_str!("../../../schemas/plugins/retroarch/core.schema.json");
 pub const RETROARCH_TEMPLATE_SCHEMA: &str =
     include_str!("../../../schemas/plugins/retroarch/template.schema.json");
-pub const PROBE_OUTPUT_SCHEMA: &str =
-    include_str!("../../../schemas/plugins/retroarch/core-probe.schema.json");
+pub const RETROARCH_CORE_OPTIONS_SCHEMA: &str =
+    include_str!("../../../schemas/plugins/retroarch/core-options.schema.json");
 
 pub(crate) const PATH_RULES: [PathRule; 4] = [
     PathRule {

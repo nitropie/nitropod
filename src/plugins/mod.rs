@@ -699,7 +699,7 @@ pub mod schema {
     };
 
     pub use super::retroarch::{
-        PROBE_OUTPUT_SCHEMA, RETROARCH_CORE_SCHEMA, RETROARCH_DISTRIBUTION_SCHEMA,
+        RETROARCH_CORE_OPTIONS_SCHEMA, RETROARCH_CORE_SCHEMA, RETROARCH_DISTRIBUTION_SCHEMA,
         RETROARCH_TEMPLATE_SCHEMA,
     };
     fn plugin_schema_text(name: &str) -> Option<&'static str> {
@@ -708,7 +708,9 @@ pub mod schema {
                 Some(RETROARCH_DISTRIBUTION_SCHEMA)
             }
             "retroarch-core" | "nitropod.retroarch.core" => Some(RETROARCH_CORE_SCHEMA),
-            "probe-output" | "nitropod.retroarch.core-probe" => Some(PROBE_OUTPUT_SCHEMA),
+            "retroarch-core-options" | "nitropod.retroarch.core-options" => {
+                Some(RETROARCH_CORE_OPTIONS_SCHEMA)
+            }
             "retroarch-template" | "nitropod.retroarch.template" => Some(RETROARCH_TEMPLATE_SCHEMA),
             "generic-executable" | "nitropod.generic.executable" => Some(GENERIC_EXECUTABLE_SCHEMA),
             "generic-template" | "nitropod.generic.template" => Some(GENERIC_TEMPLATE_SCHEMA),

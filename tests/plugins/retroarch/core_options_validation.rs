@@ -2,18 +2,18 @@
 
 use crate::support_json;
 
-use crate::probe_support;
+use crate::core_options_support;
 
 use nitropod::json::Json;
 
-use probe_support::{assert_merge_error, option_json, probe, spec};
+use core_options_support::{assert_merge_error, core_options, option_json, spec};
 use support_json::{array_mut, field_mut, object_mut};
 
 #[test]
 fn merge_core_rejects_invalid_probe_schema_keys_and_values() {
     let spec = spec("[]", "{}");
     let valid_values = r#"[{"value":"one","label":null}]"#;
-    let valid_probe = probe(&format!("[{}]", option_json("opt", None, valid_values)));
+    let valid_probe = core_options(&format!("[{}]", option_json("opt", None, valid_values)));
 
     let mut wrong_callback = valid_probe.clone();
     wrong_callback.insert("callback", Json::String("BOGUS".to_string()));
@@ -34,7 +34,7 @@ fn merge_core_rejects_invalid_probe_schema_keys_and_values() {
         &["schema violation", "descCategorized"],
     );
 
-    let empty_key = probe(&format!("[{}]", option_json("", None, valid_values)));
+    let empty_key = core_options(&format!("[{}]", option_json("", None, valid_values)));
     assert_merge_error(
         &spec,
         &empty_key,
@@ -42,7 +42,7 @@ fn merge_core_rejects_invalid_probe_schema_keys_and_values() {
         &["schema violation", "shorter than 1"],
     );
 
-    let empty_values = probe(&format!("[{}]", option_json("opt", None, "[]")));
+    let empty_values = core_options(&format!("[{}]", option_json("opt", None, "[]")));
     assert_merge_error(
         &spec,
         &empty_values,
@@ -50,7 +50,7 @@ fn merge_core_rejects_invalid_probe_schema_keys_and_values() {
         &["schema violation", "fewer than 1 items"],
     );
 
-    let empty_value = probe(&format!(
+    let empty_value = core_options(&format!(
         "[{}]",
         option_json("opt", None, r#"[{"value":"","label":null}]"#)
     ));
@@ -61,10 +61,10 @@ fn merge_core_rejects_invalid_probe_schema_keys_and_values() {
         &["schema violation", "shorter than 1"],
     );
 
-    let dotted_key = probe(&format!("[{}]", option_json("bad.key", None, valid_values)));
+    let dotted_key = core_options(&format!("[{}]", option_json("bad.key", None, valid_values)));
     assert_merge_error(&spec, &dotted_key, "invalid_document", &["bad.key", "dots"]);
 
-    let unsafe_key = probe(&format!("[{}]", option_json("bad/key", None, valid_values)));
+    let unsafe_key = core_options(&format!("[{}]", option_json("bad/key", None, valid_values)));
     assert_merge_error(
         &spec,
         &unsafe_key,
@@ -72,7 +72,7 @@ fn merge_core_rejects_invalid_probe_schema_keys_and_values() {
         &["bad/key", "path-safe"],
     );
 
-    let duplicate_key = probe(&format!(
+    let duplicate_key = core_options(&format!(
         "[{},{}]",
         option_json("dup", None, valid_values),
         option_json("dup", None, valid_values)
@@ -84,7 +84,7 @@ fn merge_core_rejects_invalid_probe_schema_keys_and_values() {
         &["duplicate probed option key", "dup"],
     );
 
-    let duplicate_value = probe(&format!(
+    let duplicate_value = core_options(&format!(
         "[{}]",
         option_json(
             "dup_value",
@@ -102,7 +102,7 @@ fn merge_core_rejects_invalid_probe_schema_keys_and_values() {
 
 #[test]
 fn merge_core_rejects_malformed_patch_entries_and_patch_keys() {
-    let probe = probe(&format!(
+    let probe = core_options(&format!(
         "[{}]",
         option_json(
             "present",

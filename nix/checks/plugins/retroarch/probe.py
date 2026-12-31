@@ -69,10 +69,9 @@ def expected_option(
 
 def expected_document(callback, phase, categories, options):
     return {
-        "schema": "nitropod.retroarch.core-probe",
+        "schema": "nitropod.retroarch.core-options",
         "version": 1,
-        "callback": callback,
-        "phase": phase,
+        "metadata": {"extraction": "probe", "callback": callback, "phase": phase},
         "categories": categories,
         "options": options,
     }
@@ -459,12 +458,10 @@ class Check:
                     str(self.nitropod),
                     "retroarch",
                     "merge-core",
-                    "--spec",
-                    str(self.spec_path),
-                    "--probe",
-                    str(probe_path),
                     "--output",
                     str(merged_path),
+                    str(self.spec_path),
+                    str(probe_path),
                 ],
                 capture_output=True,
                 cwd=str(self.workspace),

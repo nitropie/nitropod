@@ -2,7 +2,7 @@
 
 The RetroArch plugin composes launches for RetroArch distributions and
 libretro cores. Its schemas are under `schemas/plugins/retroarch/`:
-`distribution`, `core`, `core-probe` and `template`.
+`distribution`, `core`, `core-options` and `template`.
 
 ## Documents
 
@@ -19,13 +19,27 @@ libretro cores. Its schemas are under `schemas/plugins/retroarch/`:
 ## Core merging
 
 ```sh
-nitropod retroarch merge-core --spec <spec.json> --probe <probe.json> \
-  [--output <core.json>]
+nitropod retroarch merge-core [--output <core.json>] <spec.json> \
+  <core-options.json>...
 ```
 
 `merge-core` combines a core specification, including its `add` and `patch`
-overrides, with the output of the libretro probe and writes the resulting core
-document. Stale or redundant overrides are errors.
+overrides, with one or more core-options documents and writes the resulting
+core document. It reads files only, rejects `--root` and writes to stdout
+without `--output`. At least one core-options file is required.
+
+`nitropod.retroarch.core-options` carries the options a core declares:
+`metadata`, `categories` and `options`. `metadata` is an object of string
+values. `extraction` is required and must be `probe`; the libretro probe also
+writes `callback` and `phase`. Other keys are free-form and are not
+interpreted.
+
+Several core-options files are unioned in input order. A key declared by more
+than one file must have an identical definition in all of them, otherwise
+`merge-core` fails with `conflicting_option`, naming the key and the inputs.
+Categories follow the same rule by category key. Stale or redundant overrides
+(`stale_patch`, `redundant_add`, `redundant_patch_value`) are errors and are
+evaluated against the union.
 
 ## Core specializations
 
