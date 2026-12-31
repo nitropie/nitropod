@@ -12,7 +12,7 @@ stdenv.mkDerivation {
 
   buildPhase = ''
     runHook preBuild
-    $CC -std=c11 -O2 -Wall -Wextra -Werror ${../../../../tools/plugins/retroarch/libretro-probe}/nitropod-libretro-probe.c -o nitropod-libretro-probe -ldl
+    $CC -std=c11 -O2 -Wall -Wextra -Werror ${../../../../tools/plugins/retroarch/libretro-probe}/nitropod-libretro-probe.c -o nitropod-libretro-probe -ldl -Wl,--no-as-needed -lm
     runHook postBuild
   '';
 

@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include <fcntl.h>
+#include <math.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -39,6 +40,12 @@
 #define FIXTURE_INVALID_UTF8_V2 23
 #define FIXTURE_INVALID_UTF8_LEGACY 24
 #define FIXTURE_HANG_DESTRUCTOR 25
+#define FIXTURE_PADDED_V1 26
+#define FIXTURE_PADDED_V2 27
+#define FIXTURE_EMPTY_DEFAULT 28
+#define FIXTURE_ALL_EMPTY_VALUES 29
+#define FIXTURE_DEFAULT_MISSING 30
+#define FIXTURE_LIBM_ONLY 31
 
 #define RETRO_NUM_CORE_OPTION_VALUES_MAX 128
 
@@ -815,6 +822,120 @@ void retro_set_environment( retro_environment_t environment )
 {
    if( environment == NULL ||
        !environment( RETRO_ENVIRONMENT_SET_CORE_OPTIONS, teardown_definitions ) )
+      abort( );
+}
+#endif
+
+#if PROBE_FIXTURE_KIND == FIXTURE_PADDED_V1
+static struct retro_core_option_definition padded_v1_definitions[] = {
+   {
+      "padded_v1", "Padded v1", "Padded v1 info",
+      { { "low", "Low" }, { "", NULL }, { "high", NULL }, { "", NULL }, { "", NULL } }, "high"
+   },
+   { NULL, NULL, NULL, { { NULL, NULL } }, NULL }
+};
+
+void retro_set_environment( retro_environment_t environment )
+{
+   if( environment == NULL ||
+       !environment( RETRO_ENVIRONMENT_SET_CORE_OPTIONS, padded_v1_definitions ) )
+      abort( );
+}
+#endif
+
+#if PROBE_FIXTURE_KIND == FIXTURE_PADDED_V2
+static struct retro_core_option_v2_definition padded_v2_definitions[] = {
+   {
+      "padded_v2", "Padded v2", NULL, "Padded v2 info", NULL, NULL,
+      { { "off", "Off" }, { "on", "On" }, { "", NULL }, { "", NULL } }, "on"
+   },
+   {
+      "clean_v2", "Clean v2", NULL, NULL, NULL, NULL,
+      { { "a", NULL }, { "b", NULL } }, "a"
+   },
+   { NULL, NULL, NULL, NULL, NULL, NULL, { { NULL, NULL } }, NULL }
+};
+
+static struct retro_core_options_v2 padded_v2_options = {
+   NULL, padded_v2_definitions
+};
+
+void retro_set_environment( retro_environment_t environment )
+{
+   if( environment == NULL ||
+       !environment( RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2, &padded_v2_options ) )
+      abort( );
+}
+#endif
+
+#if PROBE_FIXTURE_KIND == FIXTURE_EMPTY_DEFAULT
+static struct retro_core_option_definition empty_default_definitions[] = {
+   {
+      "empty_default", "Empty default", NULL,
+      { { "a", NULL }, { "b", NULL } }, ""
+   },
+   { NULL, NULL, NULL, { { NULL, NULL } }, NULL }
+};
+
+void retro_set_environment( retro_environment_t environment )
+{
+   if( environment != NULL )
+      (void)environment( RETRO_ENVIRONMENT_SET_CORE_OPTIONS, empty_default_definitions );
+}
+#endif
+
+#if PROBE_FIXTURE_KIND == FIXTURE_ALL_EMPTY_VALUES
+static struct retro_core_option_v2_definition all_empty_definitions[] = {
+   {
+      "all_empty", "All empty", NULL, NULL, NULL, NULL,
+      { { "", NULL }, { "", NULL } }, "a"
+   },
+   { NULL, NULL, NULL, NULL, NULL, NULL, { { NULL, NULL } }, NULL }
+};
+
+static struct retro_core_options_v2 all_empty_options = {
+   NULL, all_empty_definitions
+};
+
+void retro_set_environment( retro_environment_t environment )
+{
+   if( environment != NULL )
+      (void)environment( RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2, &all_empty_options );
+}
+#endif
+
+#if PROBE_FIXTURE_KIND == FIXTURE_DEFAULT_MISSING
+static struct retro_core_option_definition default_missing_definitions[] = {
+   {
+      "default_missing", "Default missing", NULL,
+      { { "", NULL }, { "a", NULL }, { "b", NULL } }, "c"
+   },
+   { NULL, NULL, NULL, { { NULL, NULL } }, NULL }
+};
+
+void retro_set_environment( retro_environment_t environment )
+{
+   if( environment != NULL )
+      (void)environment( RETRO_ENVIRONMENT_SET_CORE_OPTIONS, default_missing_definitions );
+}
+#endif
+
+#if PROBE_FIXTURE_KIND == FIXTURE_LIBM_ONLY
+static struct retro_core_option_definition libm_only_definitions[] = {
+   {
+      "libm_only", "Libm only", NULL,
+      { { "off", NULL }, { "on", NULL } }, "off"
+   },
+   { NULL, NULL, NULL, { { NULL, NULL } }, NULL }
+};
+
+void retro_set_environment( retro_environment_t environment )
+{
+   volatile long double input = 100.0L;
+   long double result = log10l( input );
+
+   if( result < 1.9L || result > 2.1L || environment == NULL ||
+       !environment( RETRO_ENVIRONMENT_SET_CORE_OPTIONS, libm_only_definitions ) )
       abort( );
 }
 #endif

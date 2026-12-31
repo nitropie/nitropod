@@ -265,12 +265,7 @@ static struct probe_value *append_value_slot(struct probe_option *option, size_t
 }
 
 static bool append_value(struct probe_option *option, size_t *capacity, const char *value, const char *label) {
-   struct probe_value *slot;
-   if (value == NULL || value[0] == '\0') {
-      fail_capture("core option has an empty value");
-      return false;
-   }
-   slot = append_value_slot(option, capacity);
+   struct probe_value *slot = append_value_slot(option, capacity);
    return slot != NULL && copy_text(value, &slot->value) && copy_text(label, &slot->label);
 }
 
@@ -279,18 +274,48 @@ static bool append_trimmed_value(struct probe_option *option, size_t *capacity, 
    return slot != NULL && trimmed_text(start, end, &slot->value, false);
 }
 
+static void fail_option(const struct probe_option *option, const char *problem) {
+   char message[sizeof failure_detail];
+   snprintf(message, sizeof message, "core option \"%s\" %s", option->key, problem);
+   fail_capture(message);
+}
+
 static bool copy_values(const struct retro_core_option_value *values, struct probe_option *option) {
    size_t capacity = 0;
+   size_t skipped = 0;
    size_t index;
    for (index = 0; index < RETRO_NUM_CORE_OPTION_VALUES_MAX && values[index].value != NULL; index++) {
+      if (values[index].value[0] == '\0') {
+         skipped++;
+         continue;
+      }
       if (!append_value(option, &capacity, values[index].value, values[index].label))
          return false;
    }
+   if (skipped > 0)
+      fprintf(stderr, "nitropod-libretro-probe: note: core option \"%s\" skipped %zu empty values\n",
+              option->key, skipped);
    if (option->value_count == 0) {
-      fail_capture("core option has no values");
+      fail_option(option, "has no values");
       return false;
    }
    return true;
+}
+
+static bool check_default(const struct probe_option *option) {
+   size_t index;
+   if (option->default_value == NULL)
+      return true;
+   if (option->default_value[0] == '\0') {
+      fail_option(option, "has an empty default value");
+      return false;
+   }
+   for (index = 0; index < option->value_count; index++) {
+      if (strcmp(option->values[index].value, option->default_value) == 0)
+         return true;
+   }
+   fail_option(option, "has a default value that is not among its values");
+   return false;
 }
 
 static struct probe_option *append_option(struct probe_capture *target, const char *key) {
@@ -319,7 +344,8 @@ static bool fill_v1_option(struct probe_option *option, const struct retro_core_
    return copy_text(definition->desc, &option->desc)
       && copy_text(definition->info, &option->info)
       && copy_values(definition->values, option)
-      && copy_text(definition->default_value, &option->default_value);
+      && copy_text(definition->default_value, &option->default_value)
+      && check_default(option);
 }
 
 static bool fill_v2_option(struct probe_option *option, const struct retro_core_option_v2_definition *definition) {
@@ -329,7 +355,8 @@ static bool fill_v2_option(struct probe_option *option, const struct retro_core_
       && copy_text(definition->info_categorized, &option->info_categorized)
       && copy_text(definition->category_key, &option->category_key)
       && copy_values(definition->values, option)
-      && copy_text(definition->default_value, &option->default_value);
+      && copy_text(definition->default_value, &option->default_value)
+      && check_default(option);
 }
 
 static bool capture_v1_options(struct probe_capture *target, const struct retro_core_option_definition *definitions) {

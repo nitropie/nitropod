@@ -1,7 +1,10 @@
 { pkgs }:
 pkgs.runCommand "nitropod-libretro-probe-fixtures"
   {
-    nativeBuildInputs = [ pkgs.stdenv.cc ];
+    nativeBuildInputs = [
+      pkgs.stdenv.cc
+      pkgs.binutils
+    ];
   }
   ''
     set -euo pipefail
@@ -39,4 +42,15 @@ pkgs.runCommand "nitropod-libretro-probe-fixtures"
     compile invalid_utf8_v2 23
     compile invalid_utf8_legacy 24
     compile hang_destructor 25
+    compile padded_v1 26
+    compile padded_v2 27
+    compile empty_default 28
+    compile all_empty_values 29
+    compile default_missing 30
+    compile libm_only 31
+    nm -D --undefined-only "$out/libm_only.so" | grep -q 'log10l'
+    if readelf -d "$out/libm_only.so" | grep -q 'libm\.so'; then
+      echo "libm_only.so must not list libm as a needed library" >&2
+      exit 1
+    fi
   ''

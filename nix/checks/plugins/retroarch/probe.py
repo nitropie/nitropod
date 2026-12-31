@@ -199,6 +199,79 @@ V1_INTL_DOC = expected_document(
 )
 
 
+PADDED_V1_DOC = expected_document(
+    "SET_CORE_OPTIONS",
+    "retro_set_environment",
+    [],
+    [
+        expected_option(
+            "padded_v1",
+            "Padded v1",
+            None,
+            "Padded v1 info",
+            None,
+            None,
+            "high",
+            [expected_value("low", "Low"), expected_value("high", None)],
+        )
+    ],
+)
+
+PADDED_V1_STDERR = (
+    b'nitropod-libretro-probe: note: core option "padded_v1" skipped 3 empty values\n'
+)
+
+PADDED_V2_DOC = expected_document(
+    "SET_CORE_OPTIONS_V2",
+    "retro_set_environment",
+    [],
+    [
+        expected_option(
+            "padded_v2",
+            "Padded v2",
+            None,
+            "Padded v2 info",
+            None,
+            None,
+            "on",
+            [expected_value("off", "Off"), expected_value("on", "On")],
+        ),
+        expected_option(
+            "clean_v2",
+            "Clean v2",
+            None,
+            None,
+            None,
+            None,
+            "a",
+            [expected_value("a", None), expected_value("b", None)],
+        ),
+    ],
+)
+
+PADDED_V2_STDERR = (
+    b'nitropod-libretro-probe: note: core option "padded_v2" skipped 2 empty values\n'
+)
+
+LIBM_ONLY_DOC = expected_document(
+    "SET_CORE_OPTIONS",
+    "retro_set_environment",
+    [],
+    [
+        expected_option(
+            "libm_only",
+            "Libm only",
+            None,
+            None,
+            None,
+            None,
+            "off",
+            [expected_value("off", None), expected_value("on", None)],
+        )
+    ],
+)
+
+
 V1_DOC = expected_document(
     "SET_CORE_OPTIONS",
     "retro_set_environment",
@@ -588,20 +661,24 @@ class Check:
             legacy_mode["metadata"], {"label": "Legacy mode"}, f"{label} metadata"
         )
 
-    def expect_success_stdout(self, args, expected, label, marker=None):
+    def expect_success_stdout(
+        self, args, expected, label, marker=None, expected_stderr=b""
+    ):
         result, _ = self.run_probe(args, marker=marker)
         if result.returncode != 0:
             fail(
                 f"{label}: exit {result.returncode}; stdout={result.stdout!r} "
                 f"stderr={result.stderr!r}"
             )
-        require(result.stderr == b"", f"{label}: stderr not empty: {result.stderr!r}")
+        require_equal(result.stderr, expected_stderr, f"{label} stderr")
         document = parse_single_json(result.stdout, label)
         self.assert_document(document, expected, label)
         self.cases.append(label)
         return document
 
-    def expect_success_file(self, args, expected, label, marker=None):
+    def expect_success_file(
+        self, args, expected, label, marker=None, expected_stderr=b""
+    ):
         output_path = self.next_path(label.replace(" ", "-"))
         result, _ = self.run_probe([*args, "--output", output_path], marker=marker)
         if result.returncode != 0:
@@ -610,7 +687,7 @@ class Check:
                 f"stderr={result.stderr!r}"
             )
         require(result.stdout == b"", f"{label}: stdout not empty: {result.stdout!r}")
-        require(result.stderr == b"", f"{label}: stderr not empty: {result.stderr!r}")
+        require_equal(result.stderr, expected_stderr, f"{label} stderr")
         try:
             raw = output_path.read_bytes()
         except OSError as error:
@@ -700,6 +777,56 @@ def check_option_documents(check):
     )
     check.expect_success_file(
         [fixtures / "zero.so"], ZERO_DOCUMENT, "zero options file output"
+    )
+
+
+def check_padded_values(check):
+    """Empty padding values are skipped with one note per option."""
+    fixtures = check.fixtures
+    for name, document, note, label in [
+        ("padded_v1.so", PADDED_V1_DOC, PADDED_V1_STDERR, "padded v1 values"),
+        ("padded_v2.so", PADDED_V2_DOC, PADDED_V2_STDERR, "padded v2 values"),
+    ]:
+        check.expect_success_stdout(
+            [fixtures / name], document, f"{label} stdout", expected_stderr=note
+        )
+        check.expect_success_file(
+            [fixtures / name], document, f"{label} file output", expected_stderr=note
+        )
+
+
+def check_value_guards(check):
+    """Empty defaults, no kept values and a missing default are rejected."""
+    fixtures = check.fixtures
+    for name, label, part in [
+        ("empty_default.so", "empty default", 'core option "empty_default" has an empty default value'),
+        ("all_empty_values.so", "all values empty", 'core option "all_empty" has no values'),
+        (
+            "default_missing.so",
+            "default not among kept values",
+            'core option "default_missing" has a default value that is not among its values',
+        ),
+    ]:
+        sentinel = check.next_path(label.replace(" ", "-"))
+        sentinel.write_bytes(b"SENTINEL\n")
+        check.expect_failure(
+            ["--output", sentinel, fixtures / name],
+            label,
+            expected_code=1,
+            stderr_part=part,
+        )
+        require_equal(
+            sentinel.read_bytes(), b"SENTINEL\n", f"{label} preserves output sentinel"
+        )
+        check.expect_failure(
+            [fixtures / name], f"{label} stdout", expected_code=1, stderr_part=part
+        )
+
+
+def check_libm_host_symbols(check):
+    """A core that leaves libm symbols to the host loads and probes."""
+    check.expect_success_stdout(
+        [check.fixtures / "libm_only.so"], LIBM_ONLY_DOC, "libm symbol from host"
     )
 
 
@@ -1098,6 +1225,9 @@ def check_cli_usage(check):
 
 def run_checks(check):
     check_option_documents(check)
+    check_padded_values(check)
+    check_value_guards(check)
+    check_libm_host_symbols(check)
     check_init_opt_in(check)
     check_noisy_output(check)
     check_output_modes(check)
