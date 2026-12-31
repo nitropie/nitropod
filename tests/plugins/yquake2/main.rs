@@ -6,6 +6,9 @@ mod support;
 #[path = "../../support/json.rs"]
 mod support_json;
 
+#[path = "../../support/display_tool.rs"]
+mod display_tool;
+
 use nitropod::json::{parse, Json};
 use nitropod::schema;
 use nitropod::{Yquake2Template, YQUAKE2_TEMPLATE_SCHEMA_ID};
@@ -50,11 +53,6 @@ fn setup_yquake2_root(scratch: &TempRoot, options_override: Option<Json>) -> (Pa
     let options = options_override.unwrap_or_else(|| {
         parse(
             r#"{
-              "resolution": {
-                "type": {"enum": ["1280x720", "640x480"]},
-                "default": "1280x720",
-                "metadata": {"label": "Resolution", "category": "Video"}
-              },
               "renderer": {
                 "type": {"enum": ["gles3", "soft"]},
                 "default": "gles3",
@@ -288,7 +286,7 @@ fn yquake2_options_v2_and_repair_work() {
         .get("rows")
         .and_then(Json::as_array)
         .expect("rows array");
-    assert_eq!(rows.len(), 3);
+    assert_eq!(rows.len(), 2);
     for row in rows {
         assert_eq!(
             row.get("group").and_then(Json::as_array),
@@ -412,15 +410,6 @@ fn yquake2_launch_resolves_extensions_video_cvars_home_and_ensure_dirs() {
             "-cfgdir",
             "yquake2",
             "+set",
-            "r_mode",
-            "-1",
-            "+set",
-            "r_customwidth",
-            "1280",
-            "+set",
-            "r_customheight",
-            "720",
-            "+set",
             "r_vsync",
             "1",
             "+set",
@@ -464,7 +453,6 @@ fn yquake2_launch_resolves_extensions_video_cvars_home_and_ensure_dirs() {
           "origin": "device",
           "template": "quake2-yquake2",
           "selection": {
-            "options.resolution": "640x480",
             "options.renderer": "soft",
             "options.vsync": "off"
           }
@@ -490,8 +478,6 @@ fn yquake2_launch_resolves_extensions_video_cvars_home_and_ensure_dirs() {
     assert_eq!(out_plain.status.code(), Some(0));
     let (tag, _, _, args) = parse_record(&record_plain);
     assert_eq!(tag, "rogue");
-    assert!(args.windows(2).any(|w| w == ["r_customwidth", "640"]));
-    assert!(args.windows(2).any(|w| w == ["r_customheight", "480"]));
     assert!(args.windows(2).any(|w| w == ["r_vsync", "0"]));
     assert!(args.windows(2).any(|w| w == ["vid_renderer", "soft"]));
 }
@@ -574,47 +560,6 @@ fn yquake2_rejects_unknown_extension_traversal_invalid_video_and_missing_exe() {
     let msg = assert_config_error_exit_78(out_dir, &record_dir, "unknown_dir_fallback");
     assert!(msg.contains("baseq2, rogue, xatrix"));
 
-    let bad_res_scratch = TempRoot::from_fixture("yquake2-bad-res");
-    let (bad_home, bad_runtime) = setup_yquake2_root(
-        &bad_res_scratch,
-        Some(
-            parse(
-                r#"{
-                  "resolution": {
-                    "type": {"enum": ["0x720"]},
-                    "default": "0x720",
-                    "metadata": {"label": "Resolution", "category": "Video"}
-                  }
-                }"#,
-            )
-            .expect("bad res opts"),
-        ),
-    );
-    let bad_dir = bad_res_scratch.path().join("roms/quake2/baseq2");
-    fs::create_dir_all(&bad_dir).expect("create dir");
-    let bad_pak = bad_dir.join("pak0.pak");
-    fs::write(&bad_pak, b"pak").expect("write pak");
-    let bad_record = bad_res_scratch.path().join("record-bad-res");
-    let bad_preset = bad_res_scratch
-        .path()
-        .join(format!("presets/quake2/{PRESET_ID}.json"));
-    let bad_out = run_cli(
-        &bad_res_scratch,
-        &bad_home,
-        &bad_runtime,
-        &[
-            "run",
-            "--system",
-            "quake2",
-            "--config",
-            &bad_preset.to_string_lossy(),
-            "--",
-            &bad_pak.to_string_lossy(),
-        ],
-        Some(&bad_record),
-    );
-    assert_config_error_exit_78(bad_out, &bad_record, "invalid_resolution");
-
     let missing_exe_scratch = TempRoot::from_fixture("yquake2-missing-exe");
     let (m_home, m_runtime) = setup_yquake2_root(&missing_exe_scratch, None);
     missing_exe_scratch.mutate("templates/quake2/quake2-yquake2.json", |doc| {
@@ -635,5 +580,230 @@ fn yquake2_rejects_unknown_extension_traversal_invalid_video_and_missing_exe() {
     assert_eq!(
         m_err.get("code").and_then(Json::as_str),
         Some("unknown_ref")
+    );
+}
+
+const DISPLAY_SECTION: &str = r#"{"accept": "any", "default": "max:1280x720"}"#;
+
+fn enable_display(scratch: &TempRoot) {
+    scratch.mutate("templates/quake2/quake2-yquake2.json", |doc| {
+        doc.insert("display", parse(DISPLAY_SECTION).expect("display json"));
+    });
+}
+
+fn launch_args(scratch: &TempRoot, fake_home: &Path, runtime: &Path) -> Vec<String> {
+    let preset = scratch
+        .path()
+        .join(format!("presets/quake2/{PRESET_ID}.json"));
+    let dir = scratch.path().join("roms/quake2/baseq2");
+    fs::create_dir_all(&dir).expect("create baseq2");
+    let pak = dir.join("pak0.pak");
+    fs::write(&pak, b"pak").expect("write pak");
+    let record = scratch.path().join("record-display");
+    let out = run_cli(
+        scratch,
+        fake_home,
+        runtime,
+        &[
+            "run",
+            "--system",
+            "quake2",
+            "--config",
+            &preset.to_string_lossy(),
+            "--",
+            &pak.to_string_lossy(),
+        ],
+        Some(&record),
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    parse_record(&record).3
+}
+
+fn cvar<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
+    args.windows(3)
+        .find(|window| window[0] == "+set" && window[1] == name)
+        .map(|window| window[2].as_str())
+}
+
+const DISPLAY_CVARS: [&str; 6] = [
+    "vid_fullscreen",
+    "r_mode",
+    "r_customwidth",
+    "r_customheight",
+    "vid_rate",
+    "vid_displayindex",
+];
+
+#[test]
+fn yquake2_passes_the_resolved_display_as_cvars() {
+    for (index, width, height, hz) in [(0, 1280, 720, 50), (1, 1920, 1080, 60)] {
+        let scratch = TempRoot::from_fixture("yquake2-display");
+        let (fake_home, runtime) = setup_yquake2_root(&scratch, None);
+        enable_display(&scratch);
+        let bin = display_tool::install(&scratch);
+        display_tool::answer(
+            &bin,
+            "resolve.json",
+            &display_tool::resolve_answer(index, width, height, hz),
+        );
+        let args = launch_args(&scratch, &fake_home, &runtime);
+        assert_eq!(cvar(&args, "vid_fullscreen"), Some("1"));
+        assert_eq!(cvar(&args, "r_mode"), Some("-1"));
+        assert_eq!(
+            cvar(&args, "r_customwidth"),
+            Some(width.to_string().as_str())
+        );
+        assert_eq!(
+            cvar(&args, "r_customheight"),
+            Some(height.to_string().as_str())
+        );
+        assert_eq!(cvar(&args, "vid_rate"), Some(hz.to_string().as_str()));
+        assert_eq!(
+            cvar(&args, "vid_displayindex"),
+            Some(index.to_string().as_str()),
+            "the display index is 0-based"
+        );
+    }
+}
+
+#[test]
+fn yquake2_without_a_resolved_display_passes_no_display_cvars() {
+    let scratch = TempRoot::from_fixture("yquake2-no-display");
+    let (fake_home, runtime) = setup_yquake2_root(&scratch, None);
+    let args = launch_args(&scratch, &fake_home, &runtime);
+    for name in DISPLAY_CVARS {
+        assert_eq!(cvar(&args, name), None, "{name}");
+    }
+
+    let unavailable = TempRoot::from_fixture("yquake2-display-down");
+    let (fake_home, runtime) = setup_yquake2_root(&unavailable, None);
+    enable_display(&unavailable);
+    let bin = display_tool::install(&unavailable);
+    display_tool::answer(&bin, "resolve.fail", "no output");
+    let args = launch_args(&unavailable, &fake_home, &runtime);
+    for name in DISPLAY_CVARS {
+        assert_eq!(cvar(&args, name), None, "{name}");
+    }
+}
+
+fn repaired_selection(scratch: &TempRoot, selection: &str) -> Json {
+    let (fake_home, runtime) = (
+        scratch.path().join("fake-home"),
+        scratch.path().join("runtime"),
+    );
+    let preset = scratch.path().join("candidate.json");
+    fs::write(
+        &preset,
+        format!(
+            r#"{{"schema": "nitropod.preset", "version": 1, "uuid": "{PRESET_ID}",
+                "name": "Old", "origin": "device", "template": "quake2-yquake2",
+                "selection": {selection}}}"#
+        ),
+    )
+    .expect("write candidate");
+    let out = run_cli(
+        scratch,
+        &fake_home,
+        &runtime,
+        &[
+            "repair",
+            "--system",
+            "quake2",
+            "--config",
+            &preset.to_string_lossy(),
+        ],
+        None,
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let repaired = parse(&String::from_utf8(out.stdout).expect("utf8")).expect("repaired");
+    repaired.get("selection").expect("selection").clone()
+}
+
+fn selection_of(text: &str) -> Json {
+    parse(text).expect("selection json")
+}
+
+#[test]
+fn repair_turns_a_static_resolution_into_a_display_cap() {
+    let scratch = TempRoot::from_fixture("yquake2-repair-resolution");
+    setup_yquake2_root(&scratch, None);
+    enable_display(&scratch);
+    assert_eq!(
+        repaired_selection(&scratch, r#"{"options.resolution": "1280x720"}"#),
+        selection_of(r#"{"display": "max:1280x720"}"#)
+    );
+    assert_eq!(
+        repaired_selection(
+            &scratch,
+            r#"{"options.resolution": "640x480", "options.renderer": "soft"}"#
+        ),
+        selection_of(r#"{"display": "max:640x480", "options.renderer": "soft"}"#)
+    );
+}
+
+#[test]
+fn repair_keeps_an_explicit_display_and_drops_a_malformed_resolution() {
+    let scratch = TempRoot::from_fixture("yquake2-repair-keep");
+    setup_yquake2_root(&scratch, None);
+    enable_display(&scratch);
+    assert_eq!(
+        repaired_selection(
+            &scratch,
+            r#"{"options.resolution": "1280x720", "display": "1920x1080@60"}"#
+        ),
+        selection_of(r#"{"display": "1920x1080@60"}"#)
+    );
+    assert_eq!(
+        repaired_selection(
+            &scratch,
+            r#"{"options.resolution": "1280x720", "display": "default"}"#
+        ),
+        selection_of(r#"{"display": "default"}"#)
+    );
+    for bad in ["fast", "0x720", "1280x720@60", "01280x720", "1280x", ""] {
+        assert_eq!(
+            repaired_selection(&scratch, &format!(r#"{{"options.resolution": "{bad}"}}"#)),
+            selection_of("{}"),
+            "{bad:?}"
+        );
+    }
+}
+
+#[test]
+fn repair_only_drops_a_static_resolution_without_a_display_section() {
+    let scratch = TempRoot::from_fixture("yquake2-repair-no-display");
+    setup_yquake2_root(&scratch, None);
+    assert_eq!(
+        repaired_selection(&scratch, r#"{"options.resolution": "1280x720"}"#),
+        selection_of("{}")
+    );
+}
+
+#[test]
+fn repair_leaves_a_declared_resolution_option_alone() {
+    let scratch = TempRoot::from_fixture("yquake2-repair-declared");
+    let options = parse(
+        r#"{"resolution": {"type": {"enum": ["1280x720", "640x480"]}, "default": "1280x720",
+            "metadata": {"label": "Resolution", "category": "Video"}}}"#,
+    )
+    .expect("options json");
+    setup_yquake2_root(&scratch, Some(options));
+    enable_display(&scratch);
+    assert_eq!(
+        repaired_selection(
+            &scratch,
+            r#"{"options.resolution": "640x480", "options.unknown": "x"}"#
+        ),
+        selection_of(r#"{"options.resolution": "640x480"}"#)
     );
 }

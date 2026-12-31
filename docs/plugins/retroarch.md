@@ -113,6 +113,23 @@ before; an older strict nitropod rejects documents carrying `configPlacement`
 because distribution documents reject additional properties, so the root and
 configurator must move together.
 
+## Display
+
+A template with a `display` section gets the resolved output and mode written
+into the launch `retroarch.cfg`, for every video driver:
+
+| Key                   | Value                           |
+| --------------------- | ------------------------------- |
+| `video_fullscreen`    | `true`                          |
+| `video_fullscreen_x`  | mode width                      |
+| `video_fullscreen_y`  | mode height                     |
+| `video_refresh_rate`  | mode refresh in whole hertz     |
+| `video_monitor_index` | output index plus one (1-based) |
+
+`video_windowed_fullscreen` is not written. Without a resolved display, because
+the template has no `display` section or the display service is unavailable,
+none of these keys is written.
+
 ## Template launch stdin
 
 A `nitropod.retroarch.template` document may set an optional `launch` object

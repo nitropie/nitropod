@@ -13,8 +13,9 @@ use crate::plugin::{
     Problem, ResolvedSelection, RowSpec,
 };
 use crate::standalone::{
-    parent_of_game_dir, parse_standalone_template, resolve_extension, resolve_video_settings,
-    save_dir_launch_env, validate_relative_subdir, validate_save_dir,
+    display_args, parent_of_game_dir, parse_standalone_template, resolve_extension,
+    resolve_video_settings, save_dir_launch_env, validate_relative_subdir, validate_save_dir,
+    DisplayCvars,
 };
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,6 +25,12 @@ pub const YQUAKE2_TEMPLATE_SCHEMA_ID: &str = "nitropod.yquake2.template";
 pub const YQUAKE2_TEMPLATE_SCHEMA: &str =
     include_str!("../../../schemas/plugins/yquake2/template.schema.json");
 pub const DEFAULT_YQUAKE2_CFG_DIR: &str = "yquake2";
+
+const DISPLAY_CVARS: DisplayCvars = DisplayCvars {
+    fullscreen: "vid_fullscreen",
+    refresh: "vid_rate",
+    index: Some("vid_displayindex"),
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Yquake2Template {
@@ -229,19 +236,7 @@ fn compose_yquake2(
         "-cfgdir".to_string(),
         template.cfg_dir.clone(),
     ];
-    if let Some((width, height)) = video.resolution {
-        args.extend([
-            "+set".to_string(),
-            "r_mode".to_string(),
-            "-1".to_string(),
-            "+set".to_string(),
-            "r_customwidth".to_string(),
-            width.to_string(),
-            "+set".to_string(),
-            "r_customheight".to_string(),
-            height.to_string(),
-        ]);
-    }
+    args.extend(display_args(effective.display.as_ref(), &DISPLAY_CVARS));
     if let Some(vsync) = video.vsync {
         args.extend(["+set".to_string(), "r_vsync".to_string(), vsync.to_string()]);
     }

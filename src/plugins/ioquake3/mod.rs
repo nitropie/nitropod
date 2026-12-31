@@ -12,8 +12,9 @@ use crate::plugin::{
     Problem, ResolvedSelection, RowSpec,
 };
 use crate::standalone::{
-    parent_of_game_dir, parse_standalone_template, resolve_extension, resolve_video_settings,
-    save_dir_launch_env, validate_relative_subdir, validate_save_dir,
+    display_args, parent_of_game_dir, parse_standalone_template, resolve_extension,
+    resolve_video_settings, save_dir_launch_env, validate_relative_subdir, validate_save_dir,
+    DisplayCvars,
 };
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,6 +25,13 @@ pub const IOQUAKE3_TEMPLATE_SCHEMA: &str =
     include_str!("../../../schemas/plugins/ioquake3/template.schema.json");
 pub const DEFAULT_IOQUAKE3_HOME_PATH: &str = "ioquake3";
 const BASE_GAME: &str = "baseq3";
+
+/// ioquake3 has no cvar that selects an output, so only the mode is passed.
+const DISPLAY_CVARS: DisplayCvars = DisplayCvars {
+    fullscreen: "r_fullscreen",
+    refresh: "r_displayRefresh",
+    index: None,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ioquake3Template {
@@ -181,16 +189,7 @@ fn compose_ioquake3(
         "r_preferOpenGLES".to_string(),
         "1".to_string(),
     ]);
-    if let Some((width, height)) = video.resolution {
-        args.extend([
-            "+set".to_string(),
-            "r_customwidth".to_string(),
-            width.to_string(),
-            "+set".to_string(),
-            "r_customheight".to_string(),
-            height.to_string(),
-        ]);
-    }
+    args.extend(display_args(effective.display.as_ref(), &DISPLAY_CVARS));
     if let Some(vsync) = video.vsync {
         args.extend([
             "+set".to_string(),

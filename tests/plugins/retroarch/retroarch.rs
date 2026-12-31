@@ -171,7 +171,7 @@ fn write_system(scratch: &TempRoot, system: &str, templates: &[&str], presets: &
     scratch.write_json(&format!("systems/{}.json", system), &document);
 }
 
-fn setup_n64_retroarch(scratch: &TempRoot) {
+pub(crate) fn setup_n64_retroarch(scratch: &TempRoot) {
     scratch.mutate(
         "catalog/retroarch/distributions/retroarch-1.21.0.json",
         |document| {

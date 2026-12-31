@@ -8,13 +8,12 @@ use crate::document::{
 };
 use crate::game::content_directory_basename;
 use crate::json::Json;
-use crate::plugin::{EffectiveConfig, HandlerError};
+use crate::plugin::{EffectiveConfig, HandlerError, ResolvedDisplay};
 
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
 pub(crate) struct VideoSettings {
-    pub resolution: Option<(u32, u32)>,
     pub renderer: Option<String>,
     pub vsync: Option<&'static str>,
 }
@@ -224,10 +223,6 @@ pub(crate) fn resolve_video_settings(
     options: &BTreeMap<String, TemplateOption>,
     effective: &EffectiveConfig,
 ) -> Result<VideoSettings, HandlerError> {
-    let resolution = match option_string_value(options, effective, "resolution")? {
-        Some(raw) => Some(parse_resolution(&raw)?),
-        None => None,
-    };
     let renderer = match option_string_value(options, effective, "renderer")? {
         Some(raw) => {
             if raw.is_empty() || raw.contains(['\0', '\n', '\r']) {
@@ -244,11 +239,7 @@ pub(crate) fn resolve_video_settings(
         Some(raw) => Some(parse_vsync(&raw)?),
         None => None,
     };
-    Ok(VideoSettings {
-        resolution,
-        renderer,
-        vsync,
-    })
+    Ok(VideoSettings { renderer, vsync })
 }
 
 pub(crate) fn save_dir_launch_env(save_dir: &str) -> (BTreeMap<String, String>, Vec<PathBuf>) {
@@ -276,36 +267,35 @@ fn option_string_value(
     }
 }
 
-pub(crate) fn parse_resolution(value: &str) -> Result<(u32, u32), HandlerError> {
-    let Some((width_str, height_str)) = value.split_once('x') else {
-        return Err(HandlerError::config(format!(
-            "invalid resolution \"{}\": expected <width>x<height>",
-            value
-        )));
+/// The cvar names an engine uses for the confirmed display; `index` is `None` for an engine that
+/// cannot pick an output.
+pub(crate) struct DisplayCvars {
+    pub fullscreen: &'static str,
+    pub refresh: &'static str,
+    pub index: Option<&'static str>,
+}
+
+/// The launch arguments that put the engine on the resolved display. Nothing is emitted without a
+/// resolved display, so a launch without the display service is unchanged.
+pub(crate) fn display_args(display: Option<&ResolvedDisplay>, cvars: &DisplayCvars) -> Vec<String> {
+    let Some(resolved) = display else {
+        return Vec::new();
     };
-    if width_str.is_empty()
-        || height_str.is_empty()
-        || !width_str.bytes().all(|byte| byte.is_ascii_digit())
-        || !height_str.bytes().all(|byte| byte.is_ascii_digit())
-    {
-        return Err(HandlerError::config(format!(
-            "invalid resolution \"{}\": expected positive integer <width>x<height>",
-            value
-        )));
+    let mode = &resolved.mode;
+    let mut settings = vec![
+        (cvars.fullscreen, "1".to_string()),
+        ("r_mode", "-1".to_string()),
+        ("r_customwidth", mode.width.to_string()),
+        ("r_customheight", mode.height.to_string()),
+        (cvars.refresh, mode.refresh_hz.to_string()),
+    ];
+    if let Some(index) = cvars.index {
+        settings.push((index, resolved.output.index.to_string()));
     }
-    let width = width_str
-        .parse::<u32>()
-        .map_err(|_| HandlerError::config(format!("invalid resolution width in \"{}\"", value)))?;
-    let height = height_str
-        .parse::<u32>()
-        .map_err(|_| HandlerError::config(format!("invalid resolution height in \"{}\"", value)))?;
-    if width == 0 || height == 0 {
-        return Err(HandlerError::config(format!(
-            "invalid resolution \"{}\": dimensions must be positive",
-            value
-        )));
-    }
-    Ok((width, height))
+    settings
+        .into_iter()
+        .flat_map(|(name, value)| ["+set".to_string(), name.to_string(), value])
+        .collect()
 }
 
 pub(crate) fn parse_vsync(value: &str) -> Result<&'static str, HandlerError> {

@@ -4,6 +4,7 @@ use super::cores::{
     self, RetroarchSpecializationContext, RetroarchSpecializationOutput,
     RetroarchSpecializationRegistry,
 };
+use super::display::apply_display_keys;
 use super::{
     ExposureKind, ResolvedCoreExposure, RetroarchCore, RetroarchDistribution, RetroarchTemplate,
 };
@@ -135,6 +136,12 @@ pub(crate) fn compose_retroarch_with_registry(
         &mut core_options_config,
         &mut action_files,
         &mut action_links,
+        post_include_keys,
+    )?;
+
+    apply_display_keys(
+        &mut retroarch_config,
+        effective.display.as_ref(),
         post_include_keys,
     )?;
 

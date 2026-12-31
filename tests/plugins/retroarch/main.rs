@@ -5,6 +5,7 @@ mod core_exposure_consumers;
 mod core_options_mapping;
 mod core_options_schema;
 mod core_options_validation;
+mod display;
 mod engines;
 mod merge_cli;
 mod merge_cli_errors;

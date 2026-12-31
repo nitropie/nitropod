@@ -6,6 +6,9 @@ mod support;
 #[path = "support/json.rs"]
 mod support_json;
 
+#[path = "support/display_tool.rs"]
+mod display_tool;
+
 use nitropod::json::{parse, Json};
 use nitropod::schema;
 use nitropod::{
@@ -14,7 +17,6 @@ use nitropod::{
 };
 
 use std::fs;
-use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -23,7 +25,7 @@ use support::TempRoot;
 
 const BIN: &str = env!("CARGO_BIN_EXE_nitropod");
 const TEMPLATE: &str = "templates/n64/mupen64plus-standalone.json";
-const TOOL_DOCUMENT: &str = "catalog/tools/nitropiectl-1.0.json";
+use display_tool::TOOL_DOCUMENT;
 const STATUS: &str = r#"{"device": {"output": {"name": "HDMI-A-1", "card": "/dev/dri/card1", "index": 0},
   "mode": {"id": "1920x1080@60"},
   "validModes": [{"id": "1920x1080@60", "width": 1920, "height": 1080},
@@ -34,27 +36,7 @@ const RESOLVE: &str = r#"{"output": {"name": "HDMI-A-1", "card": "/dev/dri/card1
            "refreshHz": 50, "refreshMilliHz": 49950, "interlaced": false},
   "reason": "max"}"#;
 
-const SCRIPT: &str = r#"#!/bin/sh
-dir="$(dirname "$0")"
-printf '%s\n' "$*" >> "$dir/calls"
-if [ -f "$dir/$2.fail" ]; then
-  cat "$dir/$2.fail" >&2
-  exit 2
-fi
-cat "$dir/$2.json"
-"#;
-
 type Breakage = fn(&Fixture);
-
-fn write_script(path: &Path) {
-    let temporary = path.with_extension("tmp");
-    let mut file = fs::File::create(&temporary).expect("create script");
-    file.write_all(SCRIPT.as_bytes()).expect("write script");
-    file.sync_all().expect("sync script");
-    drop(file);
-    fs::set_permissions(&temporary, fs::Permissions::from_mode(0o755)).expect("chmod script");
-    fs::rename(&temporary, path).expect("publish script");
-}
 
 struct Fixture {
     scratch: TempRoot,
@@ -107,10 +89,7 @@ const DISPLAY: &str = r#"{"accept": ["1920x1080", "1280x720"], "default": "defau
 
 fn fixture(label: &str) -> Fixture {
     let scratch = TempRoot::from_fixture(label);
-    let bin = scratch.path().join("bin");
-    fs::create_dir_all(&bin).expect("create bin");
-    let tool = bin.join("nitropiectl");
-    write_script(&tool);
+    let bin = display_tool::install(&scratch);
     let emulator = bin.join("stub-emulator");
     fs::copy(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/generic/stub-emulator.sh"),
@@ -127,26 +106,6 @@ fn fixture(label: &str) -> Fixture {
             );
         },
     );
-    scratch.write_json(
-        TOOL_DOCUMENT,
-        &parse(&format!(
-            r#"{{"schema": "nitropod.tool", "version": 1, "name": "nitropiectl",
-                "release": "1.0", "exec": "{}"}}"#,
-            tool.to_string_lossy()
-        ))
-        .expect("tool document"),
-    );
-    scratch.mutate(support::TOOL_ALIASES_FIXTURE, |document| {
-        document
-            .as_object_mut()
-            .and_then(|object| object.get_mut("tools"))
-            .and_then(Json::as_object_mut)
-            .expect("tool aliases")
-            .insert(
-                "nitropiectl".to_string(),
-                parse(r#"{"latest": "1.0"}"#).unwrap(),
-            );
-    });
     let fixture = Fixture { scratch, bin };
     fixture.set("status.json", STATUS);
     fixture.set("resolve.json", RESOLVE);

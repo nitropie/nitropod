@@ -7,6 +7,7 @@ mod config_layout;
 mod core_document;
 mod core_options;
 pub(crate) mod cores;
+mod display;
 mod distribution;
 mod exposure;
 mod handler;
