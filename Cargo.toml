@@ -3,7 +3,7 @@ name = "nitropod"
 version = "0.1.0"
 edition = "2021"
 description = "Nitropie launch option configurator"
-license = "GPL-3.0-only"
+license = "MIT"
 
 [lib]
 name = "nitropod"
