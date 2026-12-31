@@ -83,12 +83,6 @@ fn map_option(
         .get("values")
         .ok_or_else(|| MergeCoreError::invalid(input, "option is missing values".to_string()))?;
     let values_items = as_array(values_value, "option values", input)?;
-    if values_items.is_empty() {
-        return Err(MergeCoreError::invalid(
-            input,
-            format!("option \"{}\" values must not be empty", key),
-        ));
-    }
     let mut values = Vec::new();
     let mut seen_values = BTreeSet::new();
     let mut value_labels = BTreeMap::new();
