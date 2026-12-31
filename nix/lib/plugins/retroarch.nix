@@ -30,6 +30,7 @@ let
     normalizeValueLabels
     normalizeChoiceSet
     normalizeRules
+    displayAttrs
     writeJson
     ;
   inherit (lib)
@@ -1018,6 +1019,7 @@ in
       systemFiles ? [ ],
       rules ? [ ],
       launch ? null,
+      display ? null,
     }:
     let
       object =
@@ -1031,6 +1033,7 @@ in
             "systemFiles"
             "rules"
             "launch"
+            "display"
           ]
           (
             requireAttrs "mkRetroarchTemplate" {
@@ -1043,6 +1046,7 @@ in
                 systemFiles
                 rules
                 launch
+                display
                 ;
             }
           );
@@ -1083,7 +1087,8 @@ in
       }
       // optionalAttrs (launch' != null) {
         launch = launch';
-      };
+      }
+      // displayAttrs "mkRetroarchTemplate" display;
       file = writeJson "nitropod-retroarch-template-${id'}.json" document;
       path = "templates/${system'}/${id'}.json";
     in

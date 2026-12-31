@@ -659,6 +659,138 @@ let
 
   retroarchTemplate = mkRetroarchTemplate retroarchTemplateArgs;
 
+  displaySection = {
+    accept = "any";
+    default = "max:1280x720";
+    presets = [
+      {
+        value = "max:640x480";
+        label = "Up to 480p";
+      }
+    ];
+  };
+
+  displayTemplate = mkRetroarchTemplate (
+    retroarchTemplateArgs
+    // {
+      id = "test-retroarch-display";
+      display = displaySection;
+    }
+  );
+
+  displayPreset = mkPreset displayTemplate {
+    name = "Display";
+    aliases = [ ];
+    selection = { };
+  };
+
+  displayRoot = mkRoot {
+    catalog = [
+      distribution
+      fceumm
+      nestopia
+      systemFile
+    ];
+    templates = [ displayTemplate ];
+    presets = [ displayPreset ];
+    systems = [
+      (mkSystemIndex {
+        system = "test";
+        templates = [ displayTemplate ];
+        presets = [ displayPreset ];
+        systemDefault = displayPreset;
+      })
+    ];
+  };
+
+  displayAssertion =
+    let
+      withDisplay = mkRetroarchTemplate (retroarchTemplateArgs // { display = displaySection; });
+      without = mkRetroarchTemplate retroarchTemplateArgs;
+      nullOpt = mkRetroarchTemplate (retroarchTemplateArgs // { display = null; });
+      emitsOk = withDisplay.document.display == displaySection;
+      onlyDisplayDiffers = builtins.removeAttrs withDisplay.document [ "display" ] == without.document;
+      absentOk = !(without.document ? display) && !(nullOpt.document ? display);
+      identicalOk =
+        builtins.toJSON nullOpt.document == builtins.toJSON without.document
+        && nullOpt.file.drvPath == without.file.drvPath;
+      noPresetsOk =
+        !(
+          (mkRetroarchTemplate (
+            retroarchTemplateArgs
+            // {
+              display = {
+                accept = [ "1920x1080" ];
+                default = "default";
+              };
+            }
+          )).document.display
+            ? presets
+        );
+      invalidCases = [
+        (
+          retroarchTemplateArgs
+          // {
+            display = {
+              default = "default";
+            };
+          }
+        )
+        (
+          retroarchTemplateArgs
+          // {
+            display = {
+              accept = "any";
+            };
+          }
+        )
+        (
+          retroarchTemplateArgs
+          // {
+            display = {
+              accept = [ ];
+              default = "default";
+            };
+          }
+        )
+        (
+          retroarchTemplateArgs
+          // {
+            display = {
+              accept = "any";
+              default = "";
+            };
+          }
+        )
+        (
+          retroarchTemplateArgs
+          // {
+            display = {
+              accept = "any";
+              default = "default";
+              extra = 1;
+            };
+          }
+        )
+        (
+          retroarchTemplateArgs
+          // {
+            display = {
+              accept = "any";
+              default = "default";
+              presets = [ { value = "max:1280x720"; } ];
+            };
+          }
+        )
+        (retroarchTemplateArgs // { display = "any"; })
+      ];
+      invalidOk = pkgs.lib.all (args: placementRejects (mkRetroarchTemplate args).document) invalidCases;
+    in
+    if emitsOk && onlyDisplayDiffers && absentOk && identicalOk && noPresetsOk && invalidOk then
+      true
+    else
+      throw "nitropod-lib-check: retroarch display assertions failed: emits=${builtins.toString emitsOk} onlyDisplay=${builtins.toString onlyDisplayDiffers} absent=${builtins.toString absentOk} identical=${builtins.toString identicalOk} noPresets=${builtins.toString noPresetsOk} invalid=${builtins.toString invalidOk}";
+
   presentationRetroarch = mkPresentation retroarchTemplate {
     rows = [
       {
@@ -2041,9 +2173,19 @@ in
     placementAssertion
     launchAssertion
     exposureAssertion
+    displayAssertion
   ];
   inherit expectedFailures;
-  shellChecks = "";
+  shellChecks = ''
+    display_rows="$(${nitropod}/bin/nitropod --root ${displayRoot} options --system test)"
+    case "$display_rows" in
+      *'"path": "display"'*) ;;
+      *)
+        echo "no display row: $display_rows" >&2
+        exit 1
+        ;;
+    esac
+  '';
   context = {
     nullLaunchTemplate = "${nullLaunchTemplate.file}";
     inheritLaunchTemplate = "${inheritLaunchTemplate.file}";

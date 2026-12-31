@@ -332,6 +332,53 @@ let
     in
     if length ids != length (unique ids) then fail "${context} has duplicate rule ids" else normalized;
 
+  normalizeDisplayPreset =
+    context: value:
+    let
+      object = ensureKeys context [ "value" "label" ] (requireAttrs context value);
+    in
+    {
+      value = requireNonEmptyString "${context}.value" (
+        object.value or (fail "${context} is missing value")
+      );
+      label = requireNonEmptyString "${context}.label" (
+        object.label or (fail "${context} is missing label")
+      );
+    };
+
+  normalizeDisplay =
+    context: value:
+    let
+      object = ensureKeys context [ "accept" "default" "presets" ] (requireAttrs context value);
+      accept = object.accept or (fail "${context} is missing accept");
+      accept' =
+        if accept == "any" then
+          "any"
+        else
+          let
+            sizes = map (size: requireNonEmptyString "${context}.accept entry" size) (
+              requireList "${context}.accept" accept
+            );
+          in
+          if sizes == [ ] then fail "${context}.accept must not be an empty list" else sizes;
+      presets = object.presets or null;
+    in
+    {
+      accept = accept';
+      default = requireNonEmptyString "${context}.default" (
+        object.default or (fail "${context} is missing default")
+      );
+    }
+    // optionalAttrs (presets != null) {
+      presets = lib.imap0 (
+        index: preset: normalizeDisplayPreset "${context}.presets[${toString index}]" preset
+      ) (requireList "${context}.presets" presets);
+    };
+
+  displayAttrs =
+    context: display:
+    optionalAttrs (display != null) { display = normalizeDisplay "${context}.display" display; };
+
   writeJson = name: document: pkgs.writeText name (builtins.toJSON document);
 in
 {
@@ -366,6 +413,7 @@ in
     normalizeCondition
     normalizeRule
     normalizeRules
+    displayAttrs
     writeJson
     ;
 }

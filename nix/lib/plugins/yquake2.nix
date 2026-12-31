@@ -7,6 +7,7 @@ let
     requireRefComponent
     requireRef
     normalizeRules
+    displayAttrs
     writeJson
     ;
   inherit (standalone)
@@ -28,6 +29,7 @@ in
       cfgDir ? "yquake2",
       options ? { },
       rules ? [ ],
+      display ? null,
     }:
     let
       context = "mkYquake2Template";
@@ -64,7 +66,8 @@ in
         cfgDir = cfgDir';
         options = options';
         rules = rules';
-      };
+      }
+      // displayAttrs context display;
       file = writeJson "nitropod-yquake2-template-${id'}.json" document;
       path = "templates/${system'}/${id'}.json";
     in

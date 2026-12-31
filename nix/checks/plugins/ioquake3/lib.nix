@@ -1,5 +1,6 @@
 {
   pkgs,
+  nitropod,
   nitropodLib,
   placementRejects,
 }:
@@ -24,7 +25,7 @@ let
     exec = "${executableExec}";
   };
 
-  ioquake3Template = mkIoquake3Template {
+  templateArgs = {
     id = "quake3-ioquake3";
     system = "quake3";
     executable = ioquake3Exe.ref;
@@ -45,6 +46,140 @@ let
       };
     };
   };
+
+  ioquake3Template = mkIoquake3Template templateArgs;
+
+  displaySection = {
+    accept = "any";
+    default = "max:1280x720";
+    presets = [
+      {
+        value = "max:640x480";
+        label = "Up to 480p";
+      }
+    ];
+  };
+
+  displayTemplate = mkIoquake3Template (
+    templateArgs
+    // {
+      id = "quake3-ioquake3-display";
+      display = displaySection;
+    }
+  );
+
+  displayPreset = mkPreset displayTemplate {
+    name = "Display";
+    selection = { };
+  };
+
+  displayRoot = mkRoot {
+    catalog = [ ioquake3Exe ];
+    templates = [ displayTemplate ];
+    presets = [ displayPreset ];
+    presentations = [
+      (mkPresentation displayTemplate {
+        rows = [ ];
+        errors = { };
+      })
+    ];
+    systems = [
+      (mkSystemIndex {
+        system = "quake3";
+        templates = [ displayTemplate ];
+        presets = [ displayPreset ];
+        systemDefault = displayPreset;
+      })
+    ];
+  };
+
+  displayAssertion =
+    let
+      withDisplay = mkIoquake3Template (templateArgs // { display = displaySection; });
+      without = mkIoquake3Template templateArgs;
+      nullOpt = mkIoquake3Template (templateArgs // { display = null; });
+      emitsOk = withDisplay.document.display == displaySection;
+      onlyDisplayDiffers = builtins.removeAttrs withDisplay.document [ "display" ] == without.document;
+      absentOk = !(without.document ? display) && !(nullOpt.document ? display);
+      identicalOk =
+        builtins.toJSON nullOpt.document == builtins.toJSON without.document
+        && nullOpt.file.drvPath == without.file.drvPath;
+      noPresetsOk =
+        !(
+          (mkIoquake3Template (
+            templateArgs
+            // {
+              display = {
+                accept = [ "1920x1080" ];
+                default = "default";
+              };
+            }
+          )).document.display
+            ? presets
+        );
+      invalidCases = [
+        (
+          templateArgs
+          // {
+            display = {
+              default = "default";
+            };
+          }
+        )
+        (
+          templateArgs
+          // {
+            display = {
+              accept = "any";
+            };
+          }
+        )
+        (
+          templateArgs
+          // {
+            display = {
+              accept = [ ];
+              default = "default";
+            };
+          }
+        )
+        (
+          templateArgs
+          // {
+            display = {
+              accept = "any";
+              default = "";
+            };
+          }
+        )
+        (
+          templateArgs
+          // {
+            display = {
+              accept = "any";
+              default = "default";
+              extra = 1;
+            };
+          }
+        )
+        (
+          templateArgs
+          // {
+            display = {
+              accept = "any";
+              default = "default";
+              presets = [ { value = "max:1280x720"; } ];
+            };
+          }
+        )
+        (templateArgs // { display = "any"; })
+      ];
+      invalidOk = pkgs.lib.all (args: placementRejects (mkIoquake3Template args).document) invalidCases;
+    in
+    if emitsOk && onlyDisplayDiffers && absentOk && identicalOk && noPresetsOk && invalidOk then
+      true
+    else
+      throw "nitropod-lib-check: ioquake3 display assertions failed: emits=${builtins.toString emitsOk} onlyDisplay=${builtins.toString onlyDisplayDiffers} absent=${builtins.toString absentOk} identical=${builtins.toString identicalOk} noPresets=${builtins.toString noPresetsOk} invalid=${builtins.toString invalidOk}";
 
   ioquake3Preset = mkPreset ioquake3Template {
     name = "Default";
@@ -114,8 +249,21 @@ in
   presentations = [ ];
   presets = [ ];
   systemDefault = null;
-  assertions = [ ioquake3Assertion ];
+  assertions = [
+    ioquake3Assertion
+    displayAssertion
+  ];
   expectedFailures = [ ];
-  shellChecks = "test -d ${standaloneRoot}/templates/quake3";
+  shellChecks = ''
+    test -d ${standaloneRoot}/templates/quake3
+    display_rows="$(${nitropod}/bin/nitropod --root ${displayRoot} options --system quake3)"
+    case "$display_rows" in
+      *'"path": "display"'*) ;;
+      *)
+        echo "no display row: $display_rows" >&2
+        exit 1
+        ;;
+    esac
+  '';
   context = null;
 }

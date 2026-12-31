@@ -1,6 +1,8 @@
 {
   pkgs,
+  nitropod,
   nitropodLib,
+  placementRejects,
 }:
 let
   inherit (nitropodLib)
@@ -9,6 +11,8 @@ let
     mkGenericTemplate
     mkPreset
     mkPresentation
+    mkSystemIndex
+    mkRoot
     ;
 
   toolExec = pkgs.writeText "nitropod-lib-check-gamemoderun" "#!/bin/sh\nexit 98\n";
@@ -30,7 +34,7 @@ let
     exec = "${executableExec}";
   };
 
-  genericTemplateArgs = {
+  templateArgs = {
     id = "test-generic";
     system = "test";
     executable = {
@@ -78,7 +82,137 @@ let
     ];
   };
 
-  genericTemplate = mkGenericTemplate genericTemplateArgs;
+  genericTemplate = mkGenericTemplate templateArgs;
+
+  displaySection = {
+    accept = "any";
+    default = "max:1280x720";
+    presets = [
+      {
+        value = "max:640x480";
+        label = "Up to 480p";
+      }
+    ];
+  };
+
+  displayTemplate = mkGenericTemplate (
+    templateArgs
+    // {
+      id = "test-generic-display";
+      display = displaySection;
+    }
+  );
+
+  displayPreset = mkPreset displayTemplate {
+    name = "Display";
+    aliases = [ ];
+    selection = { };
+  };
+
+  displayRoot = mkRoot {
+    catalog = [
+      tool
+      executable
+    ];
+    templates = [ displayTemplate ];
+    presets = [ displayPreset ];
+    systems = [
+      (mkSystemIndex {
+        system = "test";
+        templates = [ displayTemplate ];
+        presets = [ displayPreset ];
+        systemDefault = displayPreset;
+      })
+    ];
+  };
+
+  displayAssertion =
+    let
+      withDisplay = mkGenericTemplate (templateArgs // { display = displaySection; });
+      without = mkGenericTemplate templateArgs;
+      nullOpt = mkGenericTemplate (templateArgs // { display = null; });
+      emitsOk = withDisplay.document.display == displaySection;
+      onlyDisplayDiffers = builtins.removeAttrs withDisplay.document [ "display" ] == without.document;
+      absentOk = !(without.document ? display) && !(nullOpt.document ? display);
+      identicalOk =
+        builtins.toJSON nullOpt.document == builtins.toJSON without.document
+        && nullOpt.file.drvPath == without.file.drvPath;
+      noPresetsOk =
+        !(
+          (mkGenericTemplate (
+            templateArgs
+            // {
+              display = {
+                accept = [ "1920x1080" ];
+                default = "default";
+              };
+            }
+          )).document.display
+            ? presets
+        );
+      invalidCases = [
+        (
+          templateArgs
+          // {
+            display = {
+              default = "default";
+            };
+          }
+        )
+        (
+          templateArgs
+          // {
+            display = {
+              accept = "any";
+            };
+          }
+        )
+        (
+          templateArgs
+          // {
+            display = {
+              accept = [ ];
+              default = "default";
+            };
+          }
+        )
+        (
+          templateArgs
+          // {
+            display = {
+              accept = "any";
+              default = "";
+            };
+          }
+        )
+        (
+          templateArgs
+          // {
+            display = {
+              accept = "any";
+              default = "default";
+              extra = 1;
+            };
+          }
+        )
+        (
+          templateArgs
+          // {
+            display = {
+              accept = "any";
+              default = "default";
+              presets = [ { value = "max:1280x720"; } ];
+            };
+          }
+        )
+        (templateArgs // { display = "any"; })
+      ];
+      invalidOk = pkgs.lib.all (args: placementRejects (mkGenericTemplate args).document) invalidCases;
+    in
+    if emitsOk && onlyDisplayDiffers && absentOk && identicalOk && noPresetsOk && invalidOk then
+      true
+    else
+      throw "nitropod-lib-check: generic display assertions failed: emits=${builtins.toString emitsOk} onlyDisplay=${builtins.toString onlyDisplayDiffers} absent=${builtins.toString absentOk} identical=${builtins.toString identicalOk} noPresets=${builtins.toString noPresetsOk} invalid=${builtins.toString invalidOk}";
 
   presentationGeneric = mkPresentation genericTemplate {
     rows = [
@@ -118,8 +252,17 @@ in
   presentations = [ presentationGeneric ];
   presets = [ genericPreset ];
   systemDefault = null;
-  assertions = [ ];
+  assertions = [ displayAssertion ];
   expectedFailures = [ ];
-  shellChecks = "";
+  shellChecks = ''
+    display_rows="$(${nitropod}/bin/nitropod --root ${displayRoot} options --system test)"
+    case "$display_rows" in
+      *'"path": "display"'*) ;;
+      *)
+        echo "no display row: $display_rows" >&2
+        exit 1
+        ;;
+    esac
+  '';
   context = { };
 }

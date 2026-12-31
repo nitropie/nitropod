@@ -5,6 +5,7 @@ let
     requireRefComponent
     requireRef
     normalizeRules
+    displayAttrs
     writeJson
     ;
   inherit (standalone)
@@ -25,6 +26,7 @@ in
       homePath ? "ioquake3",
       options ? { },
       rules ? [ ],
+      display ? null,
     }:
     let
       context = "mkIoquake3Template";
@@ -45,7 +47,8 @@ in
         homePath = homePath';
         options = options';
         rules = rules';
-      };
+      }
+      // displayAttrs context display;
       file = writeJson "nitropod-ioquake3-template-${id'}.json" document;
       path = "templates/${system'}/${id'}.json";
     in

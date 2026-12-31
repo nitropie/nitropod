@@ -21,6 +21,7 @@ let
     normalizeOptionMetadata
     normalizeChoiceSet
     normalizeRules
+    displayAttrs
     writeJson
     ;
   inherit (lib)
@@ -184,6 +185,7 @@ in
       args ? [ ],
       options ? { },
       rules ? [ ],
+      display ? null,
     }:
     let
       id' = requireRefComponent "mkGenericTemplate.id" id;
@@ -207,7 +209,8 @@ in
         args = args';
         options = options';
         rules = rules';
-      };
+      }
+      // displayAttrs "mkGenericTemplate" display;
       file = writeJson "nitropod-generic-template-${id'}.json" document;
       path = "templates/${system'}/${id'}.json";
     in
