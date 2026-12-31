@@ -1,6 +1,6 @@
 //! Option rows of a RetroArch template for the options document.
 
-use super::{RetroarchCore, RetroarchDistribution, RetroarchTemplate};
+use super::{ResolvedCoreExposure, RetroarchCore, RetroarchDistribution, RetroarchTemplate};
 use crate::document::{OptionDef, SelectionValue};
 use crate::json::Json;
 use crate::plugin::{
@@ -206,26 +206,25 @@ fn retroarch_core_option_rows(
     let Some(exposure) = template.cores.per_core.get(selected_core_name) else {
         return;
     };
+    let Some(core_document) = core_document else {
+        return;
+    };
     let core_definitions: BTreeMap<&str, &OptionDef> = core_document
-        .map(|document| {
-            document
-                .options
-                .iter()
-                .map(|definition| (definition.key.as_str(), definition))
-                .collect()
-        })
-        .unwrap_or_default();
-    for key in &exposure.exposed {
-        let Some(definition) = core_definitions.get(key.as_str()) else {
+        .options
+        .iter()
+        .map(|definition| (definition.key.as_str(), definition))
+        .collect();
+    for entry in ResolvedCoreExposure::new(exposure, core_document).entries() {
+        let Some(definition) = core_definitions.get(entry.key) else {
             continue;
         };
-        let path = format!("coreOptions.{}.{}", selected_core_name, key);
+        let path = format!("coreOptions.{}.{}", selected_core_name, entry.key);
         rows.insert(
             path.clone(),
             RowSpec {
                 path: path.clone(),
-                value: string_row_value(effective, &path, &definition.default),
-                default: SelectionValue::Value(definition.default.clone()),
+                value: string_row_value(effective, &path, entry.effective_default),
+                default: SelectionValue::Value(entry.effective_default.to_string()),
                 explicit: explicit_paths.contains(&path),
                 metadata_label: Some(definition.metadata.label.clone()),
                 metadata_category: definition.metadata.category.clone(),

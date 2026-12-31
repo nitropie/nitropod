@@ -61,6 +61,17 @@ a dot and must carry a value from the option's enum. Loading a root rejects a
 template that breaks one of these rules. Both fields belong to `perCore`
 entries only, not to the top-level `config` section.
 
+Evaluation, option rows, repair and the launch writer all use the same
+resolved list. An option exposed through `exposeAll` is an ordinary option row
+that carries the catalog label, value labels and category, and its row default
+is the template default when one is set. Out-of-enum values reset to that
+default. The launch writer puts a core option into `core_options.cfg` when it
+is fixed, listed in `exposed`, has a template default, or is exposed through
+`exposeAll` and its value differs from the catalog default. An untouched
+preset therefore writes the same keys as before `exposeAll` was set. Options
+with an `apply` map run their actions and are never written to
+`core_options.cfg`.
+
 ## Core specializations
 
 Cores that need extra launch handling register a specialization keyed by the

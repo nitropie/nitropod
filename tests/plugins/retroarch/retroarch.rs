@@ -47,7 +47,7 @@ fn json_array_mut(value: &mut Json) -> &mut Vec<Json> {
     }
 }
 
-fn configure_distribution(scratch: &TempRoot) -> (PathBuf, PathBuf) {
+pub(crate) fn configure_distribution(scratch: &TempRoot) -> (PathBuf, PathBuf) {
     let bin = scratch.path().join("bin");
     fs::create_dir_all(&bin).expect("create bin dir");
     let stub = bin.join("stub-retroarch");
@@ -621,7 +621,7 @@ fn write_config_preset(scratch: &TempRoot, name: &str, template: &str, selection
     path
 }
 
-fn make_content(scratch: &TempRoot, name: &str) -> (PathBuf, PathBuf) {
+pub(crate) fn make_content(scratch: &TempRoot, name: &str) -> (PathBuf, PathBuf) {
     let media = scratch.path().join("media");
     fs::create_dir_all(&media).expect("create media dir");
     let content = media.join(name);

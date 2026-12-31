@@ -1,6 +1,7 @@
 //! Strict template-to-core rule option validation tests.
 
 mod core_exposure;
+mod core_exposure_consumers;
 mod core_options_mapping;
 mod core_options_schema;
 mod core_options_validation;

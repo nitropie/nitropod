@@ -1,6 +1,6 @@
 //! Analysis of a RetroArch template selection against a preset.
 
-use super::{RetroarchCore, RetroarchDistribution, RetroarchTemplate};
+use super::{ResolvedCoreExposure, RetroarchCore, RetroarchDistribution, RetroarchTemplate};
 use crate::document::{PathGrammar, Preset, RefKind, SelectionValue};
 use crate::plugin::analysis::{
     option_definitions, process_catalog_choice, process_option_value, unknown_selection_problems,
@@ -158,14 +158,14 @@ pub(crate) fn analyze_template(
     let core_document = selected::<RetroarchCore>(view, &core_selection, RefKind::Core)?;
     let core_definitions = option_definitions(&core_document.options);
     if let Some(exposure) = template.cores.per_core.get(&core_selection.name) {
-        for key in &exposure.exposed {
-            let path = format!("coreOptions.{}.{}", core_selection.name, key);
-            if let Some(definition) = core_definitions.get(key.as_str()) {
+        for entry in ResolvedCoreExposure::new(exposure, core_document).entries() {
+            let path = format!("coreOptions.{}.{}", core_selection.name, entry.key);
+            if let Some(definition) = core_definitions.get(entry.key) {
                 selectable.insert(path.clone());
                 let (value, problem) = process_option_value(
                     &path,
                     definition.value_type.values(),
-                    &definition.default,
+                    entry.effective_default,
                     preset.selection.get(&path),
                 );
                 if let Some(problem) = problem.filter(|_| !core_unresolved) {

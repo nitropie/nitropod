@@ -4,7 +4,9 @@ use super::cores::{
     self, RetroarchSpecializationContext, RetroarchSpecializationOutput,
     RetroarchSpecializationRegistry,
 };
-use super::{RetroarchCore, RetroarchDistribution, RetroarchTemplate};
+use super::{
+    ExposureKind, ResolvedCoreExposure, RetroarchCore, RetroarchDistribution, RetroarchTemplate,
+};
 use crate::document::{Action, OptionDef, SelectionValue};
 use crate::game::{confined_path, load_game_manifest, GameManifest};
 use crate::json::Json;
@@ -212,13 +214,22 @@ fn apply_configured_keys(
             }
             set_config_key(core_options_config, key, value, None)?;
         }
-        for key in &exposure.exposed {
-            if apply_backed(&core_definitions, key) {
+        for entry in ResolvedCoreExposure::new(exposure, core).entries() {
+            let Some(definition) = core_definitions.get(entry.key) else {
+                continue;
+            };
+            if definition.apply.is_some() {
                 continue;
             }
-            let path = format!("coreOptions.{}.{}", core.name, key);
-            if let Some(value) = option_value(effective, &path)? {
-                set_config_key(core_options_config, key, &value, None)?;
+            let path = format!("coreOptions.{}.{}", core.name, entry.key);
+            let Some(value) = option_value(effective, &path)? else {
+                continue;
+            };
+            let written = entry.kind == ExposureKind::Explicit
+                || entry.has_template_default
+                || value != definition.default;
+            if written {
+                set_config_key(core_options_config, entry.key, &value, None)?;
             }
         }
     }
