@@ -1,8 +1,8 @@
 //! Standalone ioquake3 template document and launch handler.
 
 use crate::document::{
-    optional_string_field, parse_catalog_ref, string_field, CatalogRef, DocumentError, PathGrammar,
-    PathRule, Preset, Rule, SelectionValue, StdinPolicy, TemplateOption,
+    optional_string_field, parse_catalog_ref, string_field, CatalogRef, DisplayDecl, DocumentError,
+    PathGrammar, PathRule, Preset, Rule, SelectionValue, StdinPolicy, TemplateOption,
 };
 use crate::game::{load_game_manifest, GameManifest};
 use crate::json::Json;
@@ -34,6 +34,7 @@ pub struct Ioquake3Template {
     pub home_path: String,
     pub options: BTreeMap<String, TemplateOption>,
     pub rules: Vec<Rule>,
+    pub display: Option<DisplayDecl>,
 }
 
 pub(crate) const PATH_RULES: [PathRule; 1] = [PathRule {
@@ -103,6 +104,7 @@ impl Ioquake3Template {
             home_path,
             options: header.options,
             rules: header.rules,
+            display: header.display,
         })
     }
 }

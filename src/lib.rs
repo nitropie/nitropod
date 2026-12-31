@@ -2,6 +2,7 @@
 
 pub mod cli;
 mod core_schema;
+pub(crate) mod display_client;
 pub mod document;
 pub mod evaluation;
 pub mod game;
@@ -15,12 +16,14 @@ pub mod root;
 pub(crate) mod standalone;
 
 pub use cli::{error_json, run_cli, CliError, EXIT_CONFIG};
+pub use display_client::resolve_launch_display;
 pub use document::{
-    Action, Aliases, CatalogRef, ChoiceSet, Condition, DocumentError, DocumentKind, IdKind,
-    OptionDef, OptionMetadata, OptionOrigin, Presentation, PresentationRow, Preset, PresetOrigin,
-    RefKind, Rule, RuleConsequence, SelectionPath, SelectionValue, SetKeyTarget, StdinPolicy,
-    SystemFile, SystemFileMetadata, SystemFileSlot, SystemFiles, SystemIndex, TemplateOption, Tool,
-    ValueType, ALIASES_SCHEMA_ID, PRESENTATION_SCHEMA_ID, PRESET_SCHEMA_ID, SYSTEM_FILES_SCHEMA_ID,
+    Action, Aliases, CatalogRef, ChoiceSet, Condition, DisplayAccept, DisplayDecl,
+    DisplayPreference, DisplayPreset, DisplaySize, DocumentError, DocumentKind, IdKind, OptionDef,
+    OptionMetadata, OptionOrigin, Presentation, PresentationRow, Preset, PresetOrigin, RefKind,
+    Rule, RuleConsequence, SelectionPath, SelectionValue, SetKeyTarget, StdinPolicy, SystemFile,
+    SystemFileMetadata, SystemFileSlot, SystemFiles, SystemIndex, TemplateOption, Tool, ValueType,
+    ALIASES_SCHEMA_ID, PRESENTATION_SCHEMA_ID, PRESET_SCHEMA_ID, SYSTEM_FILES_SCHEMA_ID,
     SYSTEM_SCHEMA_ID, TOOL_SCHEMA_ID,
 };
 pub use evaluation::{
@@ -34,8 +37,8 @@ pub use game::{
 pub use json::Json;
 pub use launch::{build_argv, LaunchError, LaunchRuntime};
 pub use plugin::{
-    CatalogView, EffectiveConfig, Fix, Handler, HandlerError, LaunchFile, LaunchLink, LaunchPlan,
-    Problem, ProblemKind, ResolvedSelection,
+    CatalogView, DisplayMode, DisplayOutput, EffectiveConfig, Fix, Handler, HandlerError,
+    LaunchFile, LaunchLink, LaunchPlan, Problem, ProblemKind, ResolvedDisplay, ResolvedSelection,
 };
 pub use plugins::generic::{
     ExecutableMetadata, GenericExecutable, GenericTemplate, GENERIC_EXECUTABLE_SCHEMA_ID,

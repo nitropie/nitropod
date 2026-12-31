@@ -11,6 +11,32 @@ pub struct ResolvedSelection {
     pub release: String,
 }
 
+/// The output a launch should use, as resolved by the display service.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DisplayOutput {
+    pub name: String,
+    pub card: String,
+    pub index: u32,
+}
+
+/// A display mode as the display service reports it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DisplayMode {
+    pub id: String,
+    pub width: u32,
+    pub height: u32,
+    pub refresh_milli_hz: u32,
+    pub interlaced: bool,
+}
+
+/// The display service's answer for a launch: where and at which mode to run, and why.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResolvedDisplay {
+    pub output: DisplayOutput,
+    pub mode: DisplayMode,
+    pub reason: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EffectiveConfig {
     pub system: String,
@@ -19,6 +45,8 @@ pub struct EffectiveConfig {
     pub core: Option<ResolvedSelection>,
     pub executable: Option<ResolvedSelection>,
     pub values: BTreeMap<String, SelectionValue>,
+    /// Set by `run` after the display service resolved the template's display preference.
+    pub display: Option<ResolvedDisplay>,
 }
 
 impl EffectiveConfig {

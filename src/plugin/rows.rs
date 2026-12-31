@@ -1,6 +1,6 @@
 //! Option row types that engine plugins fill and the options document renders.
 
-use crate::document::{OptionDef, SelectionValue, TemplateOption};
+use crate::document::{DisplayDecl, OptionDef, SelectionValue, TemplateOption, DISPLAY_PATH};
 use crate::json::Json;
 use crate::plugin::EffectiveConfig;
 
@@ -73,6 +73,40 @@ fn template_option_choices(option: &TemplateOption) -> Vec<(Json, String)> {
             row_choice(Json::String(value.clone()), label)
         })
         .collect()
+}
+
+/// The row of a template with a `display` section: the device default, then the template's
+/// presets. The caller adds the modes the display currently offers.
+pub(crate) fn append_display_row(
+    decl: &DisplayDecl,
+    effective: &EffectiveConfig,
+    explicit_paths: &BTreeSet<String>,
+    rows: &mut BTreeMap<String, RowSpec>,
+    order: &mut Vec<String>,
+) {
+    let mut choices = vec![row_choice(
+        Json::String("default".to_string()),
+        "Device default".to_string(),
+    )];
+    choices.extend(
+        decl.presets
+            .iter()
+            .map(|preset| row_choice(Json::String(preset.value.clone()), preset.label.clone())),
+    );
+    rows.insert(
+        DISPLAY_PATH.to_string(),
+        RowSpec {
+            path: DISPLAY_PATH.to_string(),
+            value: string_row_value(effective, DISPLAY_PATH, &decl.default),
+            default: SelectionValue::Value(decl.default.clone()),
+            explicit: explicit_paths.contains(DISPLAY_PATH),
+            metadata_label: Some("Display mode".to_string()),
+            metadata_category: None,
+            group_policy: RowGroupPolicy::Plain,
+            choices,
+        },
+    );
+    order.push(DISPLAY_PATH.to_string());
 }
 
 pub(crate) fn append_template_option_rows(

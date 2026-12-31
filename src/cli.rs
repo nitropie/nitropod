@@ -1,5 +1,6 @@
 //! Command-line protocol v2 implementation.
 
+use crate::display_client::resolve_launch_display;
 use crate::evaluation::{
     evaluate, validate_candidate, CandidatePreset, EvaluationError, ValidationStatus,
 };
@@ -403,10 +404,18 @@ fn execute<W: Write, E: Write>(
             let game = game::load_game_manifest(&run.rom).map_err(|error| {
                 CliError::new(error.code(), error.to_string()).with_path(error.path())
             })?;
+            let (config, note) = resolve_launch_display(&root, template, evaluation.config);
+            if let Some(note) = note {
+                let _ = writeln!(
+                    stderr,
+                    "nitropod: display settings are not applied: {}",
+                    note
+                );
+            }
             let handler = handler_for(template);
             let runtime = LaunchRuntime::create().map_err(launch_error)?;
             let plan = handler
-                .compose_for_game(&root, template, &evaluation.config, &game, runtime.path())
+                .compose_for_game(&root, template, &config, &game, runtime.path())
                 .map_err(handler_error)?;
             for file in &plan.files {
                 runtime

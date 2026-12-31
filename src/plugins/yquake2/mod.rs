@@ -2,8 +2,8 @@
 
 use crate::document::{
     invalid, object_value, optional_string_field, parse_catalog_ref, string_field, CatalogRef,
-    DocumentError, PathGrammar, PathRule, Preset, RefKind, Rule, SelectionValue, StdinPolicy,
-    TemplateOption,
+    DisplayDecl, DocumentError, PathGrammar, PathRule, Preset, RefKind, Rule, SelectionValue,
+    StdinPolicy, TemplateOption,
 };
 use crate::game::{load_game_manifest, GameManifest};
 use crate::json::Json;
@@ -35,6 +35,7 @@ pub struct Yquake2Template {
     pub cfg_dir: String,
     pub options: BTreeMap<String, TemplateOption>,
     pub rules: Vec<Rule>,
+    pub display: Option<DisplayDecl>,
 }
 
 pub(crate) const PATH_RULES: [PathRule; 1] = [PathRule {
@@ -152,6 +153,7 @@ impl Yquake2Template {
             cfg_dir,
             options: header.options,
             rules: header.rules,
+            display: header.display,
         })
     }
 }

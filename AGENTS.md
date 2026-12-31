@@ -45,7 +45,8 @@ directory in every tree that has plugin content:
      enum, the path grammar and catalog kinds the plugins declare, schema and
      document kind lookup and the handler dispatch. It is the only
      engine-neutral file that names engines.
-  6. `root`, `evaluation`, `repair`, `protocol`, `launch` and `cli`:
+  6. `root`, `evaluation`, `repair`, `protocol`, `launch`, `display_client` and
+     `cli`:
      orchestration through the registry only.
 - A plugin importing a sibling plugin or a layer 6 module, and a layer 6
   module importing a plugin directly, is a review rejection.

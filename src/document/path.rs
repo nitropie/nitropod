@@ -10,10 +10,16 @@ pub(crate) struct PathRule {
     pub(crate) params: &'static [&'static str],
 }
 
-pub(crate) const CORE_PATH_RULES: [PathRule; 1] = [PathRule {
-    head: SYSTEM_FILES_HEAD,
-    params: &["slot"],
-}];
+pub(crate) const CORE_PATH_RULES: [PathRule; 2] = [
+    PathRule {
+        head: SYSTEM_FILES_HEAD,
+        params: &["slot"],
+    },
+    PathRule {
+        head: super::display::DISPLAY_PATH,
+        params: &[],
+    },
+];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PathGrammar {

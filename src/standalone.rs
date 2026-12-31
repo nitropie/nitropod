@@ -2,8 +2,9 @@
 
 use crate::core_schema;
 use crate::document::{
-    invalid, object_value, parse_rules, parse_template_options, string_field, DocumentError,
-    PathGrammar, Rule, SelectionValue, TemplateOption, SUPPORTED_DOCUMENT_VERSION,
+    invalid, object_value, parse_display_section, parse_rules, parse_template_options,
+    string_field, DisplayDecl, DocumentError, PathGrammar, Rule, SelectionValue, TemplateOption,
+    SUPPORTED_DOCUMENT_VERSION,
 };
 use crate::game::content_directory_basename;
 use crate::json::Json;
@@ -24,6 +25,7 @@ pub(crate) struct ParsedStandaloneHeader<'a> {
     pub object: &'a BTreeMap<String, Json>,
     pub options: BTreeMap<String, TemplateOption>,
     pub rules: Vec<Rule>,
+    pub display: Option<DisplayDecl>,
 }
 
 pub(crate) fn parse_standalone_template<'a>(
@@ -87,12 +89,14 @@ pub(crate) fn parse_standalone_template<'a>(
         .get("rules")
         .ok_or_else(|| invalid(location, schema_id, "missing field \"rules\""))?;
     let rules = parse_rules(rules_value, schema_id, location, grammar)?;
+    let display = parse_display_section(object, schema_id, location)?;
     Ok(ParsedStandaloneHeader {
         id,
         system,
         object,
         options,
         rules,
+        display,
     })
 }
 

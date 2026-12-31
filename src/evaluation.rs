@@ -314,6 +314,7 @@ fn analyze(root: &Root, system: &str, preset: &Preset) -> Result<Analysis, Evalu
                 core: analysis.core,
                 executable: analysis.executable,
                 values,
+                display: None,
             },
             violations,
         },

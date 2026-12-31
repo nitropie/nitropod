@@ -6,9 +6,14 @@ use crate::json::{self, Json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+mod display;
 mod kinds;
 mod path;
 
+pub(crate) use display::parse_display_section;
+pub use display::{
+    DisplayAccept, DisplayDecl, DisplayPreference, DisplayPreset, DisplaySize, DISPLAY_PATH,
+};
 pub(crate) use kinds::{CatalogKind, CORE_CATALOG_KINDS};
 pub use kinds::{DocumentKind, RefKind};
 pub use path::SelectionPath;

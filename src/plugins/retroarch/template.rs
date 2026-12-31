@@ -199,6 +199,7 @@ pub struct RetroarchTemplate {
     pub system_files: Vec<SystemFileSlot>,
     pub rules: Vec<Rule>,
     pub launch_stdin: StdinPolicy,
+    pub display: Option<DisplayDecl>,
 }
 
 impl RetroarchTemplate {
@@ -256,6 +257,7 @@ impl RetroarchTemplate {
             None => StdinPolicy::Inherit,
             Some(value) => parse_launch_stdin(value, schema_id, location)?,
         };
+        let display = parse_display_section(object, schema_id, location)?;
         Ok(RetroarchTemplate {
             id,
             system,
@@ -265,6 +267,7 @@ impl RetroarchTemplate {
             system_files,
             rules,
             launch_stdin,
+            display,
         })
     }
 }

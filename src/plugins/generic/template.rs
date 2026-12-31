@@ -1,9 +1,9 @@
 //! Generic template documents.
 
 use crate::document::{
-    check_document_header, invalid, object_value, parse_choice_set, parse_rules,
-    parse_template_options, string_array, string_field, ChoiceSet, DocumentError, DocumentKind,
-    PathGrammar, Rule, TemplateOption,
+    check_document_header, invalid, object_value, parse_choice_set, parse_display_section,
+    parse_rules, parse_template_options, string_array, string_field, ChoiceSet, DisplayDecl,
+    DocumentError, DocumentKind, PathGrammar, Rule, TemplateOption,
 };
 use crate::json::Json;
 
@@ -17,6 +17,7 @@ pub struct GenericTemplate {
     pub args: Vec<String>,
     pub options: BTreeMap<String, TemplateOption>,
     pub rules: Vec<Rule>,
+    pub display: Option<DisplayDecl>,
 }
 
 impl GenericTemplate {
@@ -54,6 +55,7 @@ impl GenericTemplate {
             .get("rules")
             .ok_or_else(|| invalid(location, schema_id, "missing field \"rules\""))?;
         let rules = parse_rules(rules_value, schema_id, location, grammar)?;
+        let display = parse_display_section(object, schema_id, location)?;
         Ok(GenericTemplate {
             id,
             system,
@@ -61,6 +63,7 @@ impl GenericTemplate {
             args,
             options,
             rules,
+            display,
         })
     }
 }

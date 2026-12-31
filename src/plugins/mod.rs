@@ -11,15 +11,15 @@ use self::ioquake3::{Ioquake3Composer, Ioquake3Template, IOQUAKE3_TEMPLATE_SCHEM
 use self::retroarch::{RetroarchComposer, RetroarchTemplate};
 use self::yquake2::{Yquake2Composer, Yquake2Template, YQUAKE2_TEMPLATE_SCHEMA_ID};
 use crate::document::{
-    CatalogRef, DocumentError, DocumentKind, IdKind, Presentation, Preset, RefKind, Rule, SeenIds,
-    SelectionValue, CORE_CATALOG_KINDS, CORE_PATH_RULES,
+    CatalogRef, DisplayDecl, DocumentError, DocumentKind, IdKind, Presentation, Preset, RefKind,
+    Rule, SeenIds, SelectionValue, CORE_CATALOG_KINDS, CORE_PATH_RULES,
 };
 use crate::game::GameManifest;
 use crate::json::Json;
-use crate::plugin::analysis::AnalysisError;
+use crate::plugin::analysis::{analyze_display, AnalysisError};
 use crate::plugin::{
-    CatalogKind, CatalogView, CliGroup, EffectiveConfig, Handler, HandlerError, LaunchPlan,
-    PathGrammar, PathRule, Problem, ResolvedExecutable, ResolvedSelection, RowSpec,
+    append_display_row, CatalogKind, CatalogView, CliGroup, EffectiveConfig, Handler, HandlerError,
+    LaunchPlan, PathGrammar, PathRule, Problem, ResolvedExecutable, ResolvedSelection, RowSpec,
 };
 use crate::root::Root;
 
@@ -200,6 +200,15 @@ impl<'a> TemplateRef<'a> {
             TemplateRef::Generic(template) => &template.system,
             TemplateRef::Yquake2(template) => &template.system,
             TemplateRef::Ioquake3(template) => &template.system,
+        }
+    }
+
+    pub(crate) fn display(self) -> Option<&'a DisplayDecl> {
+        match self {
+            TemplateRef::Retroarch(template) => template.display.as_ref(),
+            TemplateRef::Generic(template) => template.display.as_ref(),
+            TemplateRef::Yquake2(template) => template.display.as_ref(),
+            TemplateRef::Ioquake3(template) => template.display.as_ref(),
         }
     }
 
@@ -490,6 +499,9 @@ pub(crate) fn analyze_template<'a>(
     problems: &mut Vec<Problem>,
 ) -> Result<TemplateAnalysis<'a>, AnalysisError> {
     let grammar = path_grammar();
+    if let Some(decl) = template.display() {
+        analyze_display(decl, preset, values, selectable, problems);
+    }
     let (distribution, core, executable) = match template {
         TemplateRef::Retroarch(template) => {
             let (distribution, core) = retroarch::analyze_template(
@@ -545,6 +557,9 @@ pub(crate) fn options_rows(
         TemplateRef::Ioquake3(template) => {
             ioquake3::options_for_template(template, effective, explicit_paths, rows, order)
         }
+    }
+    if let Some(decl) = template.display() {
+        append_display_row(decl, effective, explicit_paths, rows, order);
     }
 }
 

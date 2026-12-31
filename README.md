@@ -38,6 +38,47 @@ nitropod retroarch merge-core [--output <core.json>] <spec.json> \
 The JSON schemas shipped with the crate are under `schemas/`; each engine
 plugin keeps its own under `schemas/plugins/<plugin>/`.
 
+## Display mode
+
+A template of any plugin opts in to a display mode selection with a `display`
+section:
+
+```json
+{
+  "display": {
+    "accept": ["1920x1080", "1280x720"],
+    "default": "default",
+    "presets": [{ "value": "max:1280x720", "label": "Up to 720p" }]
+  }
+}
+```
+
+`accept` is `"any"` or the list of `WxH` sizes the engine can use, `default` is
+the preference a preset gets when it selects none and `presets` are extra
+choices with their labels. The selection lives at the path `display` and holds
+a preference:
+
+- `default`: the device mode.
+- `WxH@R[i]`: an exact mode with the refresh rate in hertz to two decimals and
+  an `i` suffix for interlaced modes, for example `1920x1080@59.94`.
+- `max:WxH`: the largest mode within `W`x`H`.
+
+Width and height are 1 to 65535. Only the syntax is checked: an exact mode
+that the current display does not offer is valid, because presets are portable
+across displays and resolve at launch. A malformed value (`fast`, `1920x1080`,
+`max:0x720`, an empty string) is a `value-not-allowed` problem that `repair`
+removes. Presets never store output names.
+
+The device display service is the catalog tool `nitropiectl`, which `nitropod`
+looks up like any other tool. `options` lists the `display` row as `default`,
+the template presets and the modes from `nitropiectl display status --json`
+(`device.validModes`). `run` asks `nitropiectl display resolve --prefer
+<preference> --accept <accept> --json` and hands the answer to the engine
+handler as `EffectiveConfig::display` (`ResolvedDisplay`: `output`, `mode`,
+`reason`). When the tool is missing, fails, finds no connected output or
+answers something unreadable, `options` lists only `default` and the presets,
+and `run` launches without display settings after printing a note to stderr.
+
 ## Plugins
 
 Engine support is split into plugins. Each plugin's documents, options and

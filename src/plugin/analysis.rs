@@ -1,8 +1,8 @@
 //! Selection analysis helpers shared by engine plugins and the evaluator.
 
 use crate::document::{
-    CatalogRef, DocumentError, OptionDef, PathGrammar, Preset, RefKind, SelectionPath,
-    SelectionValue, TemplateOption,
+    CatalogRef, DisplayDecl, DisplayPreference, DocumentError, OptionDef, PathGrammar, Preset,
+    RefKind, SelectionPath, SelectionValue, TemplateOption, DISPLAY_PATH,
 };
 use crate::plugin::{CatalogView, Fix, Problem, ProblemKind, ResolvedSelection};
 
@@ -193,6 +193,36 @@ pub(crate) fn process_option_value(
             }
         }
     }
+}
+
+/// Analyzes the display preference of a template with a `display` section. A value that is not
+/// a syntactically valid preference is reported with a reset to the template default. An exact
+/// mode the current display does not offer is valid: presets stay portable across displays.
+pub(crate) fn analyze_display(
+    decl: &DisplayDecl,
+    preset: &Preset,
+    values: &mut BTreeMap<String, SelectionValue>,
+    selectable: &mut BTreeSet<String>,
+    problems: &mut Vec<Problem>,
+) {
+    selectable.insert(DISPLAY_PATH.to_string());
+    let (value, problem) = match preset.selection.get(DISPLAY_PATH) {
+        Some(SelectionValue::Value(text)) => {
+            let problem = DisplayPreference::parse(text).err().map(|_| Problem {
+                path: DISPLAY_PATH.to_string(),
+                kind: ProblemKind::ValueNotAllowed,
+                rule: None,
+                fix: Some(Fix::Reset {
+                    default: SelectionValue::Value(decl.default.clone()),
+                }),
+                paths: Vec::new(),
+            });
+            (SelectionValue::Value(text.clone()), problem)
+        }
+        other => process_option_value(DISPLAY_PATH, &[], &decl.default, other),
+    };
+    problems.extend(problem);
+    values.insert(DISPLAY_PATH.to_string(), value);
 }
 
 pub(crate) fn option_definitions(options: &[OptionDef]) -> BTreeMap<&str, &OptionDef> {

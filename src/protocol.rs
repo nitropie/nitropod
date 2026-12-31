@@ -1,7 +1,8 @@
 //! Protocol v2 document construction from loaded root documents.
 
+use crate::display_client;
 use crate::document::{
-    Presentation, PresentationRow, Preset, RuleConsequence, SelectionValue,
+    Presentation, PresentationRow, Preset, RuleConsequence, SelectionValue, DISPLAY_PATH,
     SUPPORTED_DOCUMENT_VERSION,
 };
 use crate::evaluation::{
@@ -9,7 +10,7 @@ use crate::evaluation::{
     ValidationReport,
 };
 use crate::json::Json;
-use crate::plugin::{Fix, Problem, ProblemKind, RowGroupPolicy, RowSpec};
+use crate::plugin::{row_choice, Fix, Problem, ProblemKind, RowGroupPolicy, RowSpec};
 use crate::plugins::{self, template_label, TemplateRef};
 use crate::repair::repair_preset;
 use crate::root::Root;
@@ -294,6 +295,21 @@ pub fn options_document(
         &mut specs,
         &mut order,
     );
+
+    if let Some(spec) = specs.get_mut(DISPLAY_PATH) {
+        if let Ok(modes) = display_client::offered_modes(root) {
+            for mode in modes {
+                if !spec
+                    .choices
+                    .iter()
+                    .any(|(value, _)| value.as_str() == Some(mode.as_str()))
+                {
+                    spec.choices
+                        .push(row_choice(Json::String(mode.clone()), mode));
+                }
+            }
+        }
+    }
 
     let mut rows = Vec::new();
     let mut emitted = BTreeSet::new();

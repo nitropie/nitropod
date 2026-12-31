@@ -17,6 +17,36 @@
   "properties": {
     "schema": { "const": "nitropod.generic.template" },
     "version": { "const": 1 },
+    "display": {
+      "type": "object",
+      "required": ["accept", "default"],
+      "additionalProperties": false,
+      "properties": {
+        "accept": {
+          "oneOf": [
+            { "const": "any" },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": { "type": "string", "minLength": 1 }
+            }
+          ]
+        },
+        "default": { "type": "string", "minLength": 1 },
+        "presets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["value", "label"],
+            "additionalProperties": false,
+            "properties": {
+              "value": { "type": "string", "minLength": 1 },
+              "label": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      }
+    },
     "id": { "type": "string", "minLength": 1 },
     "system": { "type": "string", "minLength": 1 },
     "executable": {
