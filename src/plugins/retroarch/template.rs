@@ -12,12 +12,68 @@ pub struct ConfigExposure {
     pub fixed: BTreeMap<String, String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CoreExposure {
+    pub exposed: Vec<String>,
+    pub fixed: BTreeMap<String, String>,
+    pub expose_all: bool,
+    pub defaults: BTreeMap<String, String>,
+}
+
 fn parse_config_exposure(
     value: &Json,
     schema_id: &str,
     location: &str,
 ) -> Result<ConfigExposure, DocumentError> {
     let object = object_value(value, "config", schema_id, location)?;
+    parse_exposure_lists(object, schema_id, location)
+}
+
+fn parse_core_exposure(
+    value: &Json,
+    schema_id: &str,
+    location: &str,
+) -> Result<CoreExposure, DocumentError> {
+    let object = object_value(value, "perCore entry", schema_id, location)?;
+    let ConfigExposure { exposed, fixed } = parse_exposure_lists(object, schema_id, location)?;
+    let expose_all = match object.get("exposeAll") {
+        None => false,
+        Some(Json::Bool(flag)) => *flag,
+        Some(_) => {
+            return Err(invalid(
+                location,
+                schema_id,
+                "exposeAll must be a boolean".to_string(),
+            ))
+        }
+    };
+    let mut defaults = BTreeMap::new();
+    if let Some(defaults_value) = object.get("defaults") {
+        for (key, item) in object_value(defaults_value, "defaults", schema_id, location)? {
+            if key.contains('.') {
+                return Err(invalid(
+                    location,
+                    schema_id,
+                    format!("defaults key \"{}\" must not contain dots", key),
+                ));
+            }
+            let text = string_value(item, "defaults value", schema_id, location)?;
+            defaults.insert(key.clone(), text.to_string());
+        }
+    }
+    Ok(CoreExposure {
+        exposed,
+        fixed,
+        expose_all,
+        defaults,
+    })
+}
+
+fn parse_exposure_lists(
+    object: &BTreeMap<String, Json>,
+    schema_id: &str,
+    location: &str,
+) -> Result<ConfigExposure, DocumentError> {
     let exposed_value = object
         .get("exposed")
         .ok_or_else(|| invalid(location, schema_id, "missing field \"exposed\""))?;
@@ -71,7 +127,7 @@ fn parse_config_exposure(
 pub struct CoreChoices {
     pub choices: Vec<CatalogRef>,
     pub default: CatalogRef,
-    pub per_core: BTreeMap<String, ConfigExposure>,
+    pub per_core: BTreeMap<String, CoreExposure>,
 }
 
 fn parse_core_choices(
@@ -123,7 +179,7 @@ fn parse_core_choices(
         }
         per_core.insert(
             name.clone(),
-            parse_config_exposure(exposure_value, schema_id, location)?,
+            parse_core_exposure(exposure_value, schema_id, location)?,
         );
     }
     Ok(CoreChoices {

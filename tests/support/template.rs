@@ -135,6 +135,26 @@ pub fn set_per_core_fceumm(scratch: &TempRoot, exposed: &[&str], fixed: &[(&str,
     });
 }
 
+pub fn set_per_core_fceumm_exposure(
+    scratch: &TempRoot,
+    expose_all: bool,
+    defaults: &[(&str, &str)],
+) {
+    scratch.mutate(TEMPLATE, |document| {
+        let per_core = field_mut(field_mut(field_mut(document, "cores"), "perCore"), "fceumm");
+        if expose_all {
+            per_core.insert("exposeAll", Json::Bool(true));
+        }
+        if !defaults.is_empty() {
+            let mut defaults_object = Json::object();
+            for (key, value) in defaults {
+                defaults_object.insert(*key, Json::String((*value).to_string()));
+            }
+            per_core.insert("defaults", defaults_object);
+        }
+    });
+}
+
 pub fn add_second_fceumm_release(scratch: &TempRoot, drop_option: bool) {
     let mut core = scratch.read_json(FCEUMM_CORE);
     core.insert("release", Json::String("v2".to_string()));

@@ -44,8 +44,9 @@ pub use plugins::generic::{
 pub use plugins::ioquake3::{Ioquake3Template, IOQUAKE3_TEMPLATE_SCHEMA_ID};
 pub use plugins::retroarch::{merge_core, MergeCoreError};
 pub use plugins::retroarch::{
-    ConfigExposure, ConfigPlacement, CoreChoices, CoreFlavor, CoreMetadata, DistributionMetadata,
-    RetroarchCore, RetroarchDistribution, RetroarchTemplate, RETROARCH_CORE_SCHEMA_ID,
+    ConfigExposure, ConfigPlacement, CoreChoices, CoreExposure, CoreFlavor, CoreMetadata,
+    DistributionMetadata, ExposedOption, ExposureKind, ResolvedCoreExposure, RetroarchCore,
+    RetroarchDistribution, RetroarchTemplate, RETROARCH_CORE_SCHEMA_ID,
     RETROARCH_DISTRIBUTION_SCHEMA_ID, RETROARCH_TEMPLATE_SCHEMA_ID,
 };
 pub use plugins::yquake2::{Yquake2Template, YQUAKE2_TEMPLATE_SCHEMA_ID};

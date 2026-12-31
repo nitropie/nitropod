@@ -41,6 +41,26 @@ Categories follow the same rule by category key. Stale or redundant overrides
 (`stale_patch`, `redundant_add`, `redundant_patch_value`) are errors and are
 evaluated against the union.
 
+## Core option exposure
+
+`cores.perCore.<core>` lists the core options a template exposes in
+`exposed` and pins others in `fixed`. Two optional fields extend it; documents
+without them are unchanged.
+
+- `exposeAll` (boolean, default `false`): when `true`, every option of the
+  selected core that has no `apply` map, is not in `fixed` and is not already
+  in `exposed` is exposed as well, in catalog order. An option with an `apply`
+  map, even an empty one, is exposed only when it is listed in `exposed`.
+  `origin` plays no part.
+- `defaults` (object of option key to value): the template default of an
+  exposed option. It replaces the catalog default.
+
+A `defaults` key must name an option of the core, must be exposed (listed in
+`exposed`, or covered by `exposeAll`), must not be in `fixed`, must not contain
+a dot and must carry a value from the option's enum. Loading a root rejects a
+template that breaks one of these rules. Both fields belong to `perCore`
+entries only, not to the top-level `config` section.
+
 ## Core specializations
 
 Cores that need extra launch handling register a specialization keyed by the

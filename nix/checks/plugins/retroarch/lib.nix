@@ -240,6 +240,74 @@ let
     else
       throw "nitropod-lib-check: launch assertions failed: null=${builtins.toString nullOk} absent=${builtins.toString absentOk} nullOpt=${builtins.toString nullOptOk} inherit=${builtins.toString inheritOk} invalid=${builtins.toString invalidOk}";
 
+  withFceummEntry =
+    extra:
+    retroarchTemplateArgs
+    // {
+      cores = retroarchTemplateArgs.cores // {
+        perCore = [
+          ((builtins.head retroarchTemplateArgs.cores.perCore) // extra)
+        ]
+        ++ builtins.tail retroarchTemplateArgs.cores.perCore;
+      };
+    };
+
+  exposureAssertion =
+    let
+      baselineJson = builtins.toJSON retroarchTemplate.document;
+      fceummEntry = template: template.document.cores.perCore.fceumm;
+      explicitDefaultsOk =
+        builtins.toJSON
+          (mkRetroarchTemplate (withFceummEntry {
+            exposeAll = false;
+            defaults = { };
+          })).document == baselineJson;
+      presentTemplate = mkRetroarchTemplate (withFceummEntry {
+        exposeAll = true;
+        defaults = {
+          game_genie = "enabled";
+        };
+      });
+      presentOk =
+        (fceummEntry presentTemplate).exposeAll == true
+        &&
+          (fceummEntry presentTemplate).defaults == {
+            game_genie = "enabled";
+          };
+      absentOk =
+        !(builtins.hasAttr "exposeAll" (fceummEntry retroarchTemplate))
+        && !(builtins.hasAttr "defaults" (fceummEntry retroarchTemplate));
+      invalidCases = [
+        (withFceummEntry { exposeAll = "yes"; })
+        (withFceummEntry { defaults = [ "enabled" ]; })
+        (withFceummEntry {
+          defaults = {
+            game_genie = true;
+          };
+        })
+        (withFceummEntry {
+          defaults = {
+            "dotted.key" = "enabled";
+          };
+        })
+        (withFceummEntry {
+          exposed = [ ];
+          fixed = {
+            game_genie = "enabled";
+          };
+          defaults = {
+            game_genie = "enabled";
+          };
+        })
+        (withFceummEntry { unexpected = true; })
+      ];
+      invalidOk = pkgs.lib.all (args: placementRejects (mkRetroarchTemplate args).document) invalidCases;
+    in
+    if explicitDefaultsOk && presentOk && absentOk && invalidOk then
+      true
+    else
+      throw "nitropod-lib-check: exposure assertions failed: explicitDefaults=${builtins.toString explicitDefaultsOk} present=${builtins.toString presentOk} absent=${builtins.toString absentOk} invalid=${builtins.toString invalidOk}";
+
   fceummOptionDef = {
     key = "game_genie";
     type = {
@@ -470,6 +538,10 @@ let
           ];
           fixed = {
             video_driver = "vk";
+          };
+          exposeAll = true;
+          defaults = {
+            no_category = "manual";
           };
         }
       ];
@@ -967,6 +1039,60 @@ let
     };
   };
 
+  probedDefaultsRoot =
+    {
+      exposed ? [ ],
+      exposeAll ? false,
+      defaults,
+    }:
+    failureRoot {
+      core = probedCore;
+      templateArgs = failureTemplate probedCore {
+        cores = {
+          choices = [ probedCore.ref ];
+          default = probedCore.ref;
+          perCore = [
+            (
+              {
+                core = probedCore.ref;
+                inherit exposed;
+                fixed = { };
+                inherit defaults;
+              }
+              // pkgs.lib.optionalAttrs exposeAll { inherit exposeAll; }
+            )
+          ];
+        };
+      };
+    };
+
+  probedDefaultsUnknownRoot = probedDefaultsRoot {
+    exposeAll = true;
+    defaults = {
+      missing_default = "on";
+    };
+  };
+
+  probedDefaultsNotExposedRoot = probedDefaultsRoot {
+    defaults = {
+      audio_latency = "high";
+    };
+  };
+
+  probedDefaultsApplyBackedRoot = probedDefaultsRoot {
+    exposeAll = true;
+    defaults = {
+      manual_only = "on";
+    };
+  };
+
+  probedDefaultsInvalidValueRoot = probedDefaultsRoot {
+    exposed = [ (probedCore.optionRef "audio_latency") ];
+    defaults = {
+      audio_latency = "bogus";
+    };
+  };
+
   manualRuleUnknownOptionRoot = failureRoot {
     core = fceumm;
     templateArgs = failureRuleTemplate fceumm [
@@ -1190,6 +1316,47 @@ let
         "probed@1.0"
         "exposes unknown option"
         "missing_exposed"
+      ];
+    }
+    {
+      name = "probed_defaults_unknown";
+      drv = probedDefaultsUnknownRoot;
+      exitCode = 1;
+      entries = rootFailureBase ++ [
+        "probed@1.0"
+        "sets a default for unknown option"
+        "missing_default"
+      ];
+    }
+    {
+      name = "probed_defaults_not_exposed";
+      drv = probedDefaultsNotExposedRoot;
+      exitCode = 1;
+      entries = rootFailureBase ++ [
+        "probed@1.0"
+        "audio_latency"
+        "that is not exposed"
+      ];
+    }
+    {
+      name = "probed_defaults_apply_backed";
+      drv = probedDefaultsApplyBackedRoot;
+      exitCode = 1;
+      entries = rootFailureBase ++ [
+        "probed@1.0"
+        "manual_only"
+        "that is not exposed"
+      ];
+    }
+    {
+      name = "probed_defaults_invalid_value";
+      drv = probedDefaultsInvalidValueRoot;
+      exitCode = 1;
+      entries = rootFailureBase ++ [
+        "probed@1.0"
+        "audio_latency"
+        "with unknown value"
+        "bogus"
       ];
     }
     {
@@ -1873,6 +2040,7 @@ in
     probedShapeAssertion
     placementAssertion
     launchAssertion
+    exposureAssertion
   ];
   inherit expectedFailures;
   shellChecks = "";

@@ -73,6 +73,11 @@
               "fixed": {
                 "type": "object",
                 "additionalProperties": { "type": "string" }
+              },
+              "exposeAll": { "type": "boolean" },
+              "defaults": {
+                "type": "object",
+                "additionalProperties": { "type": "string" }
               }
             }
           }

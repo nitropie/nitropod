@@ -8,6 +8,7 @@ mod core_document;
 mod core_options;
 pub(crate) mod cores;
 mod distribution;
+mod exposure;
 mod handler;
 mod merge_core;
 mod merge_error;
@@ -22,13 +23,14 @@ pub(crate) use cli::GROUP as CLI_GROUP;
 pub(crate) use core_document::parse_core_option_apply;
 pub use core_document::{CoreFlavor, CoreMetadata, RetroarchCore};
 pub use distribution::{ConfigPlacement, DistributionMetadata, RetroarchDistribution};
+pub use exposure::{ExposedOption, ExposureKind, ResolvedCoreExposure};
 #[cfg(test)]
 pub(crate) use handler::compose_retroarch_with_registry;
 pub(crate) use handler::RetroarchComposer;
 pub use merge_core::merge_core;
 pub use merge_error::MergeCoreError;
 pub(crate) use rows::options_for_template;
-pub use template::{ConfigExposure, CoreChoices, RetroarchTemplate};
+pub use template::{ConfigExposure, CoreChoices, CoreExposure, RetroarchTemplate};
 pub(crate) use validate::validate_templates;
 
 use crate::document::{CatalogKind, DocumentKind, PathRule, RefKind};

@@ -516,7 +516,9 @@ let
         index: value:
         let
           entryContext = "${context}.perCore[${toString index}]";
-          entry = ensureKeys entryContext [ "core" "exposed" "fixed" ] (requireAttrs entryContext value);
+          entry = ensureKeys entryContext [ "core" "exposed" "fixed" "exposeAll" "defaults" ] (
+            requireAttrs entryContext value
+          );
           core = requireRef "core" "${entryContext}.core" (
             entry.core or (fail "${entryContext} is missing core")
           );
@@ -552,13 +554,22 @@ let
             };
             exposed = key: requireNonEmptyString "${entryContext}.exposed entry" key;
           };
+          exposeAll =
+            if entry ? exposeAll then requireBool "${entryContext}.exposeAll" entry.exposeAll else false;
+          defaults = normalizeFixed "${entryContext}.defaults" (entry.defaults or { });
+          overlap = filter (key: builtins.hasAttr key exposure.fixed) (builtins.attrNames defaults);
         in
         if !(elem core.value choiceValues) then
           fail "${entryContext}.core must be listed in ${context}.choices"
+        else if overlap != [ ] then
+          fail "${entryContext}.defaults and fixed must not overlap: ${builtins.concatStringsSep ", " overlap}"
         else
           {
             name = coreName;
-            value = exposure;
+            value =
+              exposure
+              // lib.optionalAttrs exposeAll { inherit exposeAll; }
+              // lib.optionalAttrs (defaults != { }) { inherit defaults; };
           }
       ) rawPerCore;
       perCoreNames = map (entry: entry.name) perCoreEntries;

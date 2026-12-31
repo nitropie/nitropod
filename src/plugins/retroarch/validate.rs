@@ -3,7 +3,10 @@
 use crate::document::*;
 use std::collections::BTreeMap;
 
-use super::{ConfigExposure, RetroarchCatalog, RetroarchCore, RETROARCH_TEMPLATE_SCHEMA_ID};
+use super::{
+    CoreExposure, ResolvedCoreExposure, RetroarchCatalog, RetroarchCore,
+    RETROARCH_TEMPLATE_SCHEMA_ID,
+};
 use crate::plugin::CatalogView;
 
 type ResolvedCores<'a> = BTreeMap<String, Vec<&'a RetroarchCore>>;
@@ -20,10 +23,50 @@ fn core_option<'a>(core: &'a RetroarchCore, key: &str) -> Option<&'a OptionDef> 
     core.options.iter().find(|option| option.key == key)
 }
 
+fn validate_core_defaults(
+    core: &RetroarchCore,
+    location: &str,
+    exposure: &CoreExposure,
+) -> Result<(), DocumentError> {
+    let resolved = ResolvedCoreExposure::new(exposure, core);
+    let reject = |detail: String| {
+        invalid_template(
+            location,
+            format!(
+                "core \"{}@{}\" sets a default for {}",
+                core.name, core.release, detail
+            ),
+        )
+    };
+    for (key, value) in &exposure.defaults {
+        let Some(option) = core_option(core, key) else {
+            return Err(reject(format!("unknown option \"{}\"", key)));
+        };
+        if exposure.fixed.contains_key(key) {
+            return Err(reject(format!("fixed option \"{}\"", key)));
+        }
+        if !resolved.contains(key) {
+            return Err(reject(format!("option \"{}\" that is not exposed", key)));
+        }
+        if !option
+            .value_type
+            .values()
+            .iter()
+            .any(|allowed| allowed == value)
+        {
+            return Err(reject(format!(
+                "option \"{}\" with unknown value \"{}\"",
+                key, value
+            )));
+        }
+    }
+    Ok(())
+}
+
 fn validate_per_core_exposure(
     cores: &[&RetroarchCore],
     location: &str,
-    exposure: &ConfigExposure,
+    exposure: &CoreExposure,
 ) -> Result<(), DocumentError> {
     for key in &exposure.exposed {
         for core in cores {
@@ -64,6 +107,9 @@ fn validate_per_core_exposure(
                 ));
             }
         }
+    }
+    for core in cores {
+        validate_core_defaults(core, location, exposure)?;
     }
     Ok(())
 }
