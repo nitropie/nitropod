@@ -14,6 +14,8 @@ let
     ;
 in
 {
+  templateSchema = "nitropod.ioquake3.template";
+
   mkIoquake3Template =
     {
       id,

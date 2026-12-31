@@ -1,7 +1,7 @@
 {
   helpers,
-  nitropod ? helpers.pkgs.callPackage ../package.nix { },
-  probe ? helpers.pkgs.callPackage ../tools/plugins/retroarch/probe.nix { },
+  nitropod ? helpers.pkgs.callPackage ../../package.nix { },
+  probe ? helpers.pkgs.callPackage ../../tools/plugins/retroarch/probe.nix { },
 }:
 let
   inherit (helpers)
@@ -893,6 +893,8 @@ let
     };
 in
 {
+  templateSchema = "nitropod.retroarch.template";
+
   mkRetroarchDistribution =
     {
       name ? "retroarch",

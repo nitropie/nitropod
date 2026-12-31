@@ -86,12 +86,14 @@ scan_tokens core-specialization-vice "$(words_regex vice)" \
   ":(exclude)src/plugins/retroarch/cores/mod.rs" \
   ":(exclude,glob)src/plugins/retroarch/cores/vice*" \
   ":(exclude,glob)src/plugins/retroarch/cores/vice*/**" \
-  ":(exclude)tests/plugins/retroarch"
+  ":(exclude)tests/plugins/retroarch" \
+  ":(exclude,glob)nix/checks/plugins/retroarch/**"
 scan_tokens core-specialization-prboom "$(words_regex prboom)" \
   ":(exclude)src/plugins/retroarch/cores/mod.rs" \
   ":(exclude,glob)src/plugins/retroarch/cores/prboom*" \
   ":(exclude,glob)src/plugins/retroarch/cores/prboom*/**" \
-  ":(exclude)tests/plugins/retroarch"
+  ":(exclude)tests/plugins/retroarch" \
+  ":(exclude,glob)nix/checks/plugins/retroarch/**"
 
 cut -f1 "$work/findings" | sort -u >"$work/violations"
 if [ -f "$allowlist" ]; then

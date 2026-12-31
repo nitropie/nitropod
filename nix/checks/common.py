@@ -1,6 +1,8 @@
 """Helpers shared by the nitropod check scripts."""
 
 import json
+import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -78,3 +80,42 @@ def failure(cli, root, args, env, cwd, label):
         return json.loads(result.stderr)
     except Exception as error:
         fail(f"{label}: stderr is not JSON: {error}: {result.stderr!r}")
+
+
+def writable_copy(source, destination):
+    shutil.copytree(source, destination, symlinks=True)
+    for dirpath, dirnames, filenames in os.walk(destination):
+        os.chmod(dirpath, 0o755)
+        for filename in filenames:
+            path = Path(dirpath) / filename
+            if not path.is_symlink():
+                os.chmod(path, 0o644)
+
+
+def replace_bytes(path, data):
+    path = Path(path)
+    if path.is_symlink():
+        path.unlink()
+    path.write_bytes(data)
+
+
+def row(document, path, label):
+    for entry in document.get("rows", []):
+        if entry.get("path") == path:
+            return entry
+    fail(f"{label}: missing row {path}")
+
+
+def preset_path(root, system, uuid):
+    return root / "presets" / system / f"{uuid}.json"
+
+
+def run_launch(cli, root, system, preset, content, env, workspace, label):
+    result = run_cli(
+        cli,
+        root,
+        ["run", "--system", system, "--config", str(preset), "--", str(content)],
+        env,
+        workspace,
+    )
+    require(result.stderr == "", f"{label}: launch stderr: {result.stderr!r}")

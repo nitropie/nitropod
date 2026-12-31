@@ -1,4 +1,4 @@
-{ helpers }:
+{ helpers, templateSchemas }:
 let
   inherit (helpers)
     lib
@@ -36,12 +36,7 @@ let
       && value.id != ""
       && isString (value.system or null)
       && value.system != ""
-      && elem (value.document.schema or null) [
-        "nitropod.retroarch.template"
-        "nitropod.generic.template"
-        "nitropod.yquake2.template"
-        "nitropod.ioquake3.template"
-      ]
+      && elem (value.document.schema or null) templateSchemas
       && (value.document.id or null) == value.id
       && (value.document.system or null) == value.system
     then

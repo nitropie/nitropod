@@ -2,6 +2,7 @@
   pkgs,
   lib,
   overlay,
+  plugins,
 }:
 let
   overlayPkgs = import pkgs.path {
@@ -15,22 +16,15 @@ let
       ok = overlayPkgs ? nitropod;
     }
     {
-      name = "overlay provides nitropod-libretro-probe";
-      ok = overlayPkgs ? nitropod-libretro-probe;
-    }
-    {
       name = "overlay provides nitropodLib";
       ok = overlayPkgs ? nitropodLib;
-    }
-    {
-      name = "overlay nitropodLib.mkRetroarchCore is a function";
-      ok = overlayPkgs ? nitropodLib && builtins.isFunction overlayPkgs.nitropodLib.mkRetroarchCore;
     }
     {
       name = "nitropodLib.mkRoot is a function";
       ok = overlayPkgs ? nitropodLib && builtins.isFunction overlayPkgs.nitropodLib.mkRoot;
     }
-  ];
+  ]
+  ++ lib.concatMap (path: import path { inherit overlayPkgs; }) plugins;
   failed = lib.filter (check: !check.ok) checks;
 in
 if failed != [ ] then

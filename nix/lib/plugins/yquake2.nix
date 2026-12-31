@@ -16,6 +16,8 @@ let
     ;
 in
 {
+  templateSchema = "nitropod.yquake2.template";
+
   mkYquake2Template =
     {
       id,

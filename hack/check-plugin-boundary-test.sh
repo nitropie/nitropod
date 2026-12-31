@@ -126,6 +126,13 @@ expect_pass "plugin directories outside src may name their own engine"
 
 write nix/lib/other.nix 'retroarch = 1;'
 expect_fail "core nix file naming an engine fails" "nix/lib/other.nix"
+rm "$repo/nix/lib/other.nix"
+
+write nix/checks/plugins/retroarch/lib.nix 'vice = 1; prboom = 1;'
+expect_pass "retroarch check fixtures may name core specializations"
+
+write nix/lib/plugins/retroarch.nix 'vice = 1;'
+expect_fail "core specialization in the retroarch nix library fails" "nix/lib/plugins/retroarch.nix"
 
 if [ "$failures" -ne 0 ]; then
   echo "check-plugin-boundary-test: $failures case(s) failed" >&2
