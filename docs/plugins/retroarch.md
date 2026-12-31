@@ -73,7 +73,10 @@ that carries the catalog label, value labels and category, and its row default
 is the template default when one is set. Out-of-enum values reset to that
 default. The launch writer puts a core option into `core_options.cfg` when it
 is fixed, listed in `exposed`, has a template default, or is exposed through
-`exposeAll` and its value differs from the catalog default. An untouched
+`exposeAll` and its value differs from the catalog default. Lines are
+written in three groups: fixed keys together with implicit options that have a
+template default, in key order; then `exposed` keys in list order; then changed
+implicit options without a template default, in catalog order. An untouched
 preset therefore writes the same keys as before `exposeAll` was set. Options
 with an `apply` map run their actions and are never written to
 `core_options.cfg`.

@@ -263,3 +263,95 @@ fn rows_list_implicit_options_in_resolver_order_with_catalog_metadata_and_effect
     assert_eq!(c.get("value").and_then(Json::as_str), Some("blue"));
     assert_eq!(c.get("explicit"), Some(&Json::Bool(false)));
 }
+
+fn ordering_root(label: &str) -> TempRoot {
+    let scratch = exposure_root(label);
+    scratch.mutate(FCEUMM_CORE, |document| {
+        let extra = parse(
+            r#"{"key": "opt_d", "origin": "probe", "type": {"enum": ["off", "on"]}, "default": "off",
+                "metadata": {"label": "Option D"}}"#,
+        )
+        .expect("opt_d");
+        array_mut(field_mut(document, "options")).push(extra);
+    });
+    set_per_core_fceumm(&scratch, &[GENIE], &[("opt_a", "on"), ("pinned", "on")]);
+    set_per_core_fceumm_exposure(
+        &scratch,
+        true,
+        &[("opt_b", "low"), ("opt_c", "blue"), (GENIE, "enabled")],
+    );
+    scratch
+}
+
+#[test]
+fn template_default_implicit_option_sorts_between_fixed_keys() {
+    let scratch = ordering_root("exposure-order-leading");
+
+    let text = core_options_text(&scratch);
+
+    let written = lines(&text);
+    let position = |line: &str| written.iter().position(|entry| *entry == line).expect(line);
+    assert!(
+        position("opt_a = \"on\"") < position("opt_b = \"low\""),
+        "{}",
+        text
+    );
+    assert!(
+        position("opt_b = \"low\"") < position("opt_c = \"blue\""),
+        "{}",
+        text
+    );
+    assert!(
+        position("opt_c = \"blue\"") < position("pinned = \"on\""),
+        "{}",
+        text
+    );
+}
+
+#[test]
+fn explicit_option_with_template_default_stays_after_the_leading_group() {
+    let scratch = ordering_root("exposure-order-explicit");
+
+    let text = core_options_text(&scratch);
+
+    assert_eq!(
+        lines(&text),
+        [
+            "opt_a = \"on\"",
+            "opt_b = \"low\"",
+            "opt_c = \"blue\"",
+            "pinned = \"on\"",
+            "fceumm_game_genie = \"enabled\"",
+        ],
+        "{}",
+        text
+    );
+}
+
+#[test]
+fn changed_implicit_option_without_template_default_comes_last_in_catalog_order() {
+    let scratch = ordering_root("exposure-order-trailing");
+    set_selection(
+        &scratch,
+        &[
+            ("coreOptions.fceumm.opt_d", "on"),
+            ("coreOptions.fceumm.helper", "on"),
+        ],
+    );
+
+    let text = core_options_text(&scratch);
+
+    assert_eq!(
+        lines(&text),
+        [
+            "opt_a = \"on\"",
+            "opt_b = \"low\"",
+            "opt_c = \"blue\"",
+            "pinned = \"on\"",
+            "fceumm_game_genie = \"enabled\"",
+            "opt_d = \"on\"",
+        ],
+        "{}",
+        text
+    );
+}

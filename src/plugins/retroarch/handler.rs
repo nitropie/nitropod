@@ -208,13 +208,17 @@ fn apply_configured_keys(
         }
     }
     if let Some(exposure) = template.cores.per_core.get(&core.name) {
+        let mut leading: BTreeMap<&str, String> = BTreeMap::new();
         for (key, value) in &exposure.fixed {
             if apply_backed(&core_definitions, key) {
                 continue;
             }
-            set_config_key(core_options_config, key, value, None)?;
+            leading.insert(key.as_str(), value.clone());
         }
-        for entry in ResolvedCoreExposure::new(exposure, core).entries() {
+        let resolved = ResolvedCoreExposure::new(exposure, core);
+        let mut explicit: Vec<(&str, String)> = Vec::new();
+        let mut trailing: Vec<(&str, String)> = Vec::new();
+        for entry in resolved.entries() {
             let Some(definition) = core_definitions.get(entry.key) else {
                 continue;
             };
@@ -225,12 +229,19 @@ fn apply_configured_keys(
             let Some(value) = option_value(effective, &path)? else {
                 continue;
             };
-            let written = entry.kind == ExposureKind::Explicit
-                || entry.has_template_default
-                || value != definition.default;
-            if written {
-                set_config_key(core_options_config, entry.key, &value, None)?;
+            if entry.kind == ExposureKind::Explicit {
+                explicit.push((entry.key, value));
+            } else if entry.has_template_default {
+                leading.insert(entry.key, value);
+            } else if value != definition.default {
+                trailing.push((entry.key, value));
             }
+        }
+        for (key, value) in leading {
+            set_config_key(core_options_config, key, &value, None)?;
+        }
+        for (key, value) in explicit.into_iter().chain(trailing) {
+            set_config_key(core_options_config, key, &value, None)?;
         }
     }
     Ok(())
