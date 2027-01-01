@@ -45,9 +45,9 @@ def run(ctx, presets_by_system):
         "options executable default alias-gta3",
     )
 
-    re3_content = workspace / "alias-gta3" / "My Game" / "gta3.exe"
-    re3_content.parent.mkdir(parents=True)
-    re3_content.write_bytes(b"content\n")
+    re3_content = workspace / "alias-gta3" / "My Game"
+    re3_content.mkdir(parents=True)
+    (re3_content / "gta3.exe").write_bytes(b"content\n")
     re3_preset = presets_by_system["alias-gta3"]
     run_launch(
         cli,
