@@ -1,8 +1,9 @@
 //! Generic handler composition.
 
 use super::{GenericExecutable, GenericTemplate};
-use crate::document::{Action, SelectionValue, StdinPolicy, Tool};
+use crate::document::StdinPolicy;
 use crate::plugin::{CatalogView, EffectiveConfig, Handler, HandlerError, LaunchPlan};
+use crate::standalone::apply_wrap_with_actions;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -42,46 +43,13 @@ fn compose_generic(
                 executable_selection.reference, error
             ))
         })?;
-    let mut program = executable.exec.clone();
-    let mut prefix_args = Vec::new();
-    for (name, option) in &template.options {
-        let path = format!("options.{}", name);
-        let value = match effective.values.get(&path) {
-            Some(SelectionValue::Value(value)) => value.as_str(),
-            Some(SelectionValue::Null) => {
-                return Err(HandlerError::config(format!(
-                    "option \"{}\" has no value",
-                    path
-                )))
-            }
-            None => option.default.as_str(),
-        };
-        let Some(actions) = option.apply.as_ref().and_then(|map| map.get(value)) else {
-            continue;
-        };
-        for action in actions {
-            match action {
-                Action::WrapWith { tool } => {
-                    let resolved = catalog
-                        .resolve::<Tool>(&tool.to_string())
-                        .map_err(|error| {
-                            HandlerError::config(format!(
-                                "required tool \"{}\" is unavailable: {}",
-                                tool, error
-                            ))
-                        })?;
-                    prefix_args.insert(0, program);
-                    program = resolved.exec.clone();
-                }
-                _ => {
-                    return Err(HandlerError::config(format!(
-                        "generic handler does not support this action on option \"{}\"",
-                        path
-                    )))
-                }
-            }
-        }
-    }
+    let (program, prefix_args) = apply_wrap_with_actions(
+        catalog,
+        &template.options,
+        effective,
+        executable.exec.clone(),
+        "generic",
+    )?;
     Ok(LaunchPlan {
         program,
         args: template.args.clone(),

@@ -2,9 +2,9 @@
 //! GTA III and GTA:VC engines.
 
 use crate::document::{
-    invalid, optional_string_field, parse_choice_set, string_field, Action, ChoiceSet, DisplayDecl,
+    invalid, optional_string_field, parse_choice_set, string_field, ChoiceSet, DisplayDecl,
     DocumentError, PathGrammar, PathRule, Preset, RefKind, Rule, SelectionValue, StdinPolicy,
-    TemplateOption, Tool,
+    TemplateOption,
 };
 use crate::game::{content_directory_basename, load_game_manifest, GameManifest};
 use crate::json::Json;
@@ -14,8 +14,8 @@ use crate::plugin::{
     Handler, HandlerError, LaunchLink, LaunchPlan, Problem, ResolvedSelection, RowSpec,
 };
 use crate::standalone::{
-    parse_standalone_template, validate_relative_subdir, validate_save_dir,
-    validate_wrap_with_rules,
+    apply_wrap_with_actions, parse_standalone_template, validate_relative_subdir,
+    validate_save_dir, validate_wrap_with_rules,
 };
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -241,46 +241,13 @@ fn compose_re3(
             executable_selection.reference
         ))
     })?;
-    let mut program = executable.exec.clone();
-    let mut prefix_args = Vec::new();
-    for (name, option) in &template.options {
-        let path = format!("options.{}", name);
-        let value = match effective.values.get(&path) {
-            Some(SelectionValue::Value(value)) => value.as_str(),
-            Some(SelectionValue::Null) => {
-                return Err(HandlerError::config(format!(
-                    "option \"{}\" has no value",
-                    path
-                )))
-            }
-            None => option.default.as_str(),
-        };
-        let Some(actions) = option.apply.as_ref().and_then(|map| map.get(value)) else {
-            continue;
-        };
-        for action in actions {
-            match action {
-                Action::WrapWith { tool } => {
-                    let resolved = catalog
-                        .resolve::<Tool>(&tool.to_string())
-                        .map_err(|error| {
-                            HandlerError::config(format!(
-                                "required tool \"{}\" is unavailable: {}",
-                                tool, error
-                            ))
-                        })?;
-                    prefix_args.insert(0, program);
-                    program = resolved.exec.clone();
-                }
-                _ => {
-                    return Err(HandlerError::config(format!(
-                        "re3 handler does not support this action on option \"{}\"",
-                        path
-                    )))
-                }
-            }
-        }
-    }
+    let (program, prefix_args) = apply_wrap_with_actions(
+        catalog,
+        &template.options,
+        effective,
+        executable.exec.clone(),
+        "re3",
+    )?;
     if !game.content.is_dir() {
         return Err(HandlerError::config(format!(
             "re3 content \"{}\" must be a directory",

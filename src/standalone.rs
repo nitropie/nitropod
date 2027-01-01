@@ -4,11 +4,11 @@ use crate::core_schema;
 use crate::document::{
     invalid, object_value, parse_display_section, parse_rules, parse_template_options,
     string_field, Action, DisplayDecl, DocumentError, PathGrammar, Rule, RuleConsequence,
-    SelectionValue, TemplateOption, SUPPORTED_DOCUMENT_VERSION,
+    SelectionValue, TemplateOption, Tool, SUPPORTED_DOCUMENT_VERSION,
 };
 use crate::game::content_directory_basename;
 use crate::json::Json;
-use crate::plugin::{EffectiveConfig, HandlerError, ResolvedDisplay};
+use crate::plugin::{CatalogView, EffectiveConfig, HandlerError, ResolvedDisplay};
 
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
@@ -234,6 +234,59 @@ pub(crate) fn validate_wrap_with_rules(
         }
     }
     Ok(())
+}
+
+/// Applies the `wrapWith` actions selected on `options` to `program`, in
+/// option order, and returns the wrapped program with its prefix arguments.
+/// Each wrapper runs the previously built command, so the first applied
+/// wrapper ends up innermost.
+pub(crate) fn apply_wrap_with_actions(
+    catalog: &dyn CatalogView,
+    options: &BTreeMap<String, TemplateOption>,
+    effective: &EffectiveConfig,
+    mut program: String,
+    handler_name: &str,
+) -> Result<(String, Vec<String>), HandlerError> {
+    let mut prefix_args = Vec::new();
+    for (name, option) in options {
+        let path = format!("options.{}", name);
+        let value = match effective.values.get(&path) {
+            Some(SelectionValue::Value(value)) => value.as_str(),
+            Some(SelectionValue::Null) => {
+                return Err(HandlerError::config(format!(
+                    "option \"{}\" has no value",
+                    path
+                )))
+            }
+            None => option.default.as_str(),
+        };
+        let Some(actions) = option.apply.as_ref().and_then(|map| map.get(value)) else {
+            continue;
+        };
+        for action in actions {
+            match action {
+                Action::WrapWith { tool } => {
+                    let resolved = catalog
+                        .resolve::<Tool>(&tool.to_string())
+                        .map_err(|error| {
+                            HandlerError::config(format!(
+                                "required tool \"{}\" is unavailable: {}",
+                                tool, error
+                            ))
+                        })?;
+                    prefix_args.insert(0, program);
+                    program = resolved.exec.clone();
+                }
+                _ => {
+                    return Err(HandlerError::config(format!(
+                        "{} handler does not support this action on option \"{}\"",
+                        handler_name, path
+                    )))
+                }
+            }
+        }
+    }
+    Ok((program, prefix_args))
 }
 
 pub(crate) fn parent_of_game_dir(content: &Path, label: &str) -> Result<PathBuf, HandlerError> {
