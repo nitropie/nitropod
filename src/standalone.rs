@@ -3,8 +3,8 @@
 use crate::core_schema;
 use crate::document::{
     invalid, object_value, parse_display_section, parse_rules, parse_template_options,
-    string_field, DisplayDecl, DocumentError, PathGrammar, Rule, SelectionValue, TemplateOption,
-    SUPPORTED_DOCUMENT_VERSION,
+    string_field, Action, DisplayDecl, DocumentError, PathGrammar, Rule, RuleConsequence,
+    SelectionValue, TemplateOption, SUPPORTED_DOCUMENT_VERSION,
 };
 use crate::game::content_directory_basename;
 use crate::json::Json;
@@ -189,6 +189,51 @@ pub(crate) fn resolve_extension(
             None => Err(HandlerError::config(error)),
         },
     }
+}
+
+/// Every wrapWith action on an option value must be covered by an
+/// unconditional requires-tool rule for the same option, value and tool,
+/// so that repair and the launch UI surface the missing tool instead of
+/// the launch failing late.
+pub(crate) fn validate_wrap_with_rules(
+    options: &BTreeMap<String, TemplateOption>,
+    rules: &[Rule],
+    location: &str,
+    schema_id: &str,
+) -> Result<(), DocumentError> {
+    for (name, option) in options {
+        let Some(apply) = &option.apply else {
+            continue;
+        };
+        for (value, actions) in apply {
+            for action in actions {
+                let Action::WrapWith { tool } = action else {
+                    continue;
+                };
+                let path = format!("options.{}", name);
+                let covered = rules.iter().any(|rule| {
+                    rule.when.is_empty()
+                        && rule.trigger.path.as_str() == path.as_str()
+                        && rule.trigger.equals.as_str() == value.as_str()
+                        && matches!(
+                            &rule.consequence,
+                            RuleConsequence::RequiresTool(rule_tool) if rule_tool == tool
+                        )
+                });
+                if !covered {
+                    return Err(invalid(
+                        location,
+                        schema_id,
+                        format!(
+                            "wrapWith tool \"{}\" on option \"{}\" value \"{}\" needs an unconditional matching requires-tool rule",
+                            tool, path, value
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn parent_of_game_dir(content: &Path, label: &str) -> Result<PathBuf, HandlerError> {

@@ -19,6 +19,7 @@ let
     mkAliasEntries
     normalizeEnumType
     normalizeOptionMetadata
+    normalizeWrapActions
     normalizeChoiceSet
     normalizeRules
     displayAttrs
@@ -31,28 +32,6 @@ let
     optionalAttrs
     unique
     ;
-
-  normalizeWrapActions =
-    context: enum: value:
-    let
-      actions = requireList context value;
-    in
-    map (
-      actionValue:
-      let
-        action = ensureKeys context [ "action" "tool" ] (requireAttrs "${context} entry" actionValue);
-        kind = requireNonEmptyString "${context}.action" (
-          action.action or (fail "${context} is missing action")
-        );
-      in
-      if kind != "wrapWith" then
-        fail "${context} action \"${kind}\" is not supported by a generic template"
-      else
-        {
-          action = "wrapWith";
-          tool = refValue "tool" "${context}.tool" (action.tool or (fail "${context} is missing tool"));
-        }
-    ) actions;
 
   normalizeGenericApply =
     context: enum: value:

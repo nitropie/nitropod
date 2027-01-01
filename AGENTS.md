@@ -9,7 +9,7 @@ and devenv workflow in [README.md](README.md).
 The crate lives at the repository root: `Cargo.toml`, `Cargo.lock`, `src/`,
 `tests/` and `schemas/`.
 
-Each engine plugin (`retroarch`, `generic`, `ioquake3`, `yquake2`) owns one
+Each engine plugin (`retroarch`, `generic`, `ioquake3`, `yquake2`, `re3`) owns one
 directory in every tree that has plugin content:
 
 - `src/plugins/<plugin>/`
@@ -40,7 +40,7 @@ directory in every tree that has plugin content:
      the option row types and the handler types (`Handler`, `LaunchPlan`,
      `LaunchFile`, `LaunchLink`, `HandlerError`).
   4. `plugins::<engine>` submodules: each engine plugin (`retroarch`,
-     `generic`, `ioquake3`, `yquake2`) imports only layers 1-3.
+     `generic`, `ioquake3`, `yquake2`, `re3`) imports only layers 1-3.
   5. `plugins` (`src/plugins/mod.rs`): the registry. It holds the `Plugin`
      enum, the path grammar and catalog kinds the plugins declare, schema and
      document kind lookup and the handler dispatch. It is the only

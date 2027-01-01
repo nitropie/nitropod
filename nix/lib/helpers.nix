@@ -193,6 +193,28 @@ let
     else
       { enum = values; };
 
+  normalizeWrapActions =
+    context: _enum: value:
+    let
+      actions = requireList context value;
+    in
+    map (
+      actionValue:
+      let
+        action = ensureKeys context [ "action" "tool" ] (requireAttrs "${context} entry" actionValue);
+        kind = requireNonEmptyString "${context}.action" (
+          action.action or (fail "${context} is missing action")
+        );
+      in
+      if kind != "wrapWith" then
+        fail "${context} action \"${kind}\" is not supported"
+      else
+        {
+          action = "wrapWith";
+          tool = refValue "tool" "${context}.tool" (action.tool or (fail "${context} is missing tool"));
+        }
+    ) actions;
+
   normalizeOptionMetadataOptional =
     context: value:
     let
@@ -408,6 +430,7 @@ in
     normalizeEnumType
     normalizeOptionMetadataOptional
     normalizeOptionMetadata
+    normalizeWrapActions
     normalizeValueLabels
     normalizeChoiceSet
     normalizeCondition

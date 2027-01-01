@@ -9,6 +9,7 @@ let
     ensureKeys
     normalizeEnumType
     normalizeOptionMetadata
+    normalizeWrapActions
     normalizeValueLabels
     ;
   inherit (lib)
@@ -61,10 +62,45 @@ let
     in
     base // optionalAttrs (labels != null) { valueLabels = labels; };
 
+  normalizeApply =
+    context: enum: value:
+    let
+      object = requireAttrs context value;
+      names = builtins.attrNames object;
+      entries = map (
+        name:
+        if !(elem name enum) then
+          fail "${context} value \"${name}\" is not one of the option values"
+        else
+          {
+            inherit name;
+            value = normalizeWrapActions "${context}.${name}" enum object.${name};
+          }
+      ) names;
+    in
+    builtins.listToAttrs entries;
+
   normalizeStandaloneOption =
+    {
+      allowApply ? false,
+    }:
     context: value:
     let
-      object = ensureKeys context [ "type" "default" "metadata" ] (requireAttrs context value);
+      object = ensureKeys context (
+        if allowApply then
+          [
+            "type"
+            "default"
+            "metadata"
+            "apply"
+          ]
+        else
+          [
+            "type"
+            "default"
+            "metadata"
+          ]
+      ) (requireAttrs context value);
       optionType = normalizeEnumType "${context}.type" (
         object.type or (fail "${context} is missing type")
       );
@@ -74,6 +110,11 @@ let
       metadata = normalizeStandaloneOptionMetadata "${context}.metadata" optionType.enum (
         object.metadata or (fail "${context} is missing metadata")
       );
+      apply =
+        if allowApply && object ? apply then
+          normalizeApply "${context}.apply" optionType.enum object.apply
+        else
+          null;
     in
     if !(elem default optionType.enum) then
       fail "${context}.default \"${default}\" is not one of its values"
@@ -81,9 +122,13 @@ let
       {
         type = optionType;
         inherit default metadata;
-      };
+      }
+      // optionalAttrs (apply != null) { inherit apply; };
 
-  normalizeStandaloneOptions =
+  normalizeStandaloneOptionsWith =
+    {
+      allowApply ? false,
+    }:
     context: value:
     let
       object = requireAttrs context value;
@@ -96,13 +141,16 @@ let
       if hasInfix "." optionName then
         fail "${context} option \"${optionName}\" must not contain dots"
       else
-        normalizeStandaloneOption "${context}.${optionName}" optionValue
+        normalizeStandaloneOption { inherit allowApply; } "${context}.${optionName}" optionValue
     ) object;
+
+  normalizeStandaloneOptions = normalizeStandaloneOptionsWith { allowApply = false; };
 in
 {
   inherit
     normalizeRelativeSubdir
     normalizeSaveDir
     normalizeStandaloneOptions
+    normalizeStandaloneOptionsWith
     ;
 }

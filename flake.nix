@@ -15,6 +15,7 @@
         "generic"
         "yquake2"
         "ioquake3"
+        "re3"
       ];
       mkLib =
         {

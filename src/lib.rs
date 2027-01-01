@@ -45,6 +45,7 @@ pub use plugins::generic::{
     GENERIC_TEMPLATE_SCHEMA_ID,
 };
 pub use plugins::ioquake3::{Ioquake3Template, IOQUAKE3_TEMPLATE_SCHEMA_ID};
+pub use plugins::re3::{Re3Template, RE3_TEMPLATE_SCHEMA_ID};
 pub use plugins::retroarch::{merge_core, MergeCoreError};
 pub use plugins::retroarch::{
     ConfigExposure, ConfigPlacement, CoreChoices, CoreExposure, CoreFlavor, CoreMetadata,
@@ -54,8 +55,8 @@ pub use plugins::retroarch::{
 };
 pub use plugins::yquake2::{Yquake2Template, YQUAKE2_TEMPLATE_SCHEMA_ID};
 pub use plugins::{
-    handler_for, schema, GenericHandler, Ioquake3Handler, RetroarchHandler, StandaloneTemplate,
-    TemplateRef, Yquake2Handler,
+    handler_for, schema, GenericHandler, Ioquake3Handler, Re3Handler, RetroarchHandler,
+    StandaloneTemplate, TemplateRef, Yquake2Handler,
 };
 pub use protocol::{options_document, presets_document, repair_document, validate_document};
 pub use repair::{repair_preset, RepairResult};

@@ -28,3 +28,7 @@ path = "tests/plugins/ioquake3/main.rs"
 [[test]]
 name = "yquake2"
 path = "tests/plugins/yquake2/main.rs"
+
+[[test]]
+name = "re3"
+path = "tests/plugins/re3/main.rs"

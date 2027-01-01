@@ -75,11 +75,13 @@ mapfile -t retroarch_excludes < <(plugin_excludes retroarch)
 mapfile -t generic_excludes < <(plugin_excludes generic)
 mapfile -t ioquake3_excludes < <(plugin_excludes ioquake3)
 mapfile -t yquake2_excludes < <(plugin_excludes yquake2)
+mapfile -t re3_excludes < <(plugin_excludes re3)
 
 scan_tokens retroarch "$(words_regex retroarch libretro coreOptions core_options flavor)" "${retroarch_excludes[@]}"
 scan_tokens generic "$(identifier_regex GenericTemplate GenericExecutable GenericHandler GENERIC_TEMPLATE GENERIC_EXECUTABLE 'nitropod\.generic' generic-template generic-executable 'crate::generic')" "${generic_excludes[@]}"
 scan_tokens ioquake3 "$(words_regex ioquake3)" "${ioquake3_excludes[@]}"
 scan_tokens yquake2 "$(words_regex yquake2)" "${yquake2_excludes[@]}"
+scan_tokens re3 "$(words_regex re3 revc)" "${re3_excludes[@]}"
 scan_tokens retroarch "$(identifier_regex DistributionMetadata CoreMetadata CoreChoices)" "${retroarch_excludes[@]}"
 scan_tokens core-specialization-vice "$(words_regex vice)" \
   ":(exclude)src/plugins/retroarch/cores/mod.rs" \

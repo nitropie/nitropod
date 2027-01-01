@@ -11,6 +11,7 @@ let
   standalone = import ./standalone.nix { inherit helpers; };
   yquake2 = import ./plugins/yquake2.nix { inherit helpers standalone; };
   ioquake3 = import ./plugins/ioquake3.nix { inherit helpers standalone; };
+  re3 = import ./plugins/re3.nix { inherit helpers standalone; };
   retroarch = import ./plugins/retroarch.nix { inherit helpers nitropod probe; };
   presets = import ./presets.nix {
     inherit helpers;
@@ -19,6 +20,7 @@ let
       generic
       yquake2
       ioquake3
+      re3
     ];
   };
   root = import ./root.nix { inherit helpers nitropod; };
@@ -39,6 +41,9 @@ in
     ;
   inherit (ioquake3)
     mkIoquake3Template
+    ;
+  inherit (re3)
+    mkRe3Template
     ;
   inherit (retroarch)
     mkRetroarchDistribution
