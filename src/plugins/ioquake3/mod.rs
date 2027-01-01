@@ -12,9 +12,9 @@ use crate::plugin::{
     Problem, ResolvedSelection, RowSpec,
 };
 use crate::standalone::{
-    display_args, parent_of_game_dir, parse_standalone_template, resolve_extension,
-    resolve_video_settings, save_dir_launch_env, validate_relative_subdir, validate_save_dir,
-    DisplayCvars,
+    apply_wrap_with_actions, display_args, parent_of_game_dir, parse_standalone_template,
+    resolve_extension, resolve_video_settings, save_dir_launch_env, validate_relative_subdir,
+    validate_save_dir, validate_wrap_with_rules, DisplayCvars,
 };
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -104,6 +104,7 @@ impl Ioquake3Template {
             .unwrap_or_else(|| DEFAULT_IOQUAKE3_HOME_PATH.to_string());
         validate_relative_subdir(&home_path, "homePath")
             .map_err(|message| crate::document::invalid(location, schema_id, message))?;
+        validate_wrap_with_rules(&header.options, &header.rules, location, schema_id)?;
         Ok(Ioquake3Template {
             id: header.id,
             system: header.system,
@@ -198,17 +199,24 @@ fn compose_ioquake3(
         ]);
     }
     let (env, ensure_dirs) = save_dir_launch_env(&template.save_dir);
+    let (program, prefix_args, notes) = apply_wrap_with_actions(
+        catalog,
+        &template.options,
+        effective,
+        executable.exec.clone(),
+        "ioquake3",
+    )?;
     Ok(LaunchPlan {
-        program: executable.exec,
+        program,
         args,
         rom: None,
-        prefix_args: Vec::new(),
+        prefix_args,
         files: Vec::new(),
         links: Vec::new(),
         stdin: StdinPolicy::Inherit,
         env,
         ensure_dirs,
         working_dir: None,
-        notes: Vec::new(),
+        notes,
     })
 }

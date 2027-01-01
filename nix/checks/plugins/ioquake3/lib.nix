@@ -6,6 +6,7 @@
 }:
 let
   inherit (nitropodLib)
+    mkTool
     mkGenericExecutable
     mkIoquake3Template
     mkPreset
@@ -22,6 +23,12 @@ let
     metadata = {
       displayName = "ioquake3";
     };
+    exec = "${executableExec}";
+  };
+
+  gamemodeTool = mkTool {
+    name = "gamemode";
+    release = "1.8.2";
     exec = "${executableExec}";
   };
 
@@ -181,6 +188,74 @@ let
     else
       throw "nitropod-lib-check: ioquake3 display assertions failed: emits=${builtins.toString emitsOk} onlyDisplay=${builtins.toString onlyDisplayDiffers} absent=${builtins.toString absentOk} identical=${builtins.toString identicalOk} noPresets=${builtins.toString noPresetsOk} invalid=${builtins.toString invalidOk}";
 
+  wrapWithAssertion =
+    let
+      templateWithAction =
+        action:
+        mkIoquake3Template (
+          templateArgs
+          // {
+            id = "quake3-ioquake3-wrap";
+            rules = [ ];
+            options = {
+              gamemode = {
+                type = {
+                  enum = [
+                    "off"
+                    "on"
+                  ];
+                };
+                default = "off";
+                metadata = {
+                  label = "Game mode";
+                };
+                apply = {
+                  on = [ action ];
+                  off = [ ];
+                };
+              };
+            };
+          }
+        );
+      strictAction = {
+        action = "wrapWith";
+        tool = gamemodeTool.ref;
+      };
+      optionalAction = strictAction // {
+        optional = true;
+      };
+      falseAction = strictAction // {
+        optional = false;
+      };
+      strictOk =
+        (templateWithAction strictAction).document.options.gamemode.apply.on == [
+          {
+            action = "wrapWith";
+            tool = "gamemode@1.8.2";
+          }
+        ];
+      optionalOk =
+        (templateWithAction optionalAction).document.options.gamemode.apply.on == [
+          {
+            action = "wrapWith";
+            tool = "gamemode@1.8.2";
+            optional = true;
+          }
+        ];
+      falseOmittedOk =
+        (templateWithAction falseAction).document.options.gamemode.apply.on == [
+          {
+            action = "wrapWith";
+            tool = "gamemode@1.8.2";
+          }
+        ];
+      invalidRejectedOk = placementRejects (templateWithAction { action = "setKey"; }).document;
+    in
+    if strictOk && optionalOk && falseOmittedOk && invalidRejectedOk then
+      true
+    else
+      throw "nitropod-lib-check: ioquake3 wrapWith assertions failed: strict=${builtins.toString strictOk} optional=${builtins.toString optionalOk} falseOmitted=${builtins.toString falseOmittedOk} invalidRejected=${builtins.toString invalidRejectedOk}";
+
   ioquake3Preset = mkPreset ioquake3Template {
     name = "Default";
     selection = { };
@@ -252,6 +327,7 @@ in
   assertions = [
     ioquake3Assertion
     displayAssertion
+    wrapWithAssertion
   ];
   expectedFailures = [ ];
   shellChecks = ''

@@ -11,7 +11,7 @@ let
   inherit (standalone)
     normalizeRelativeSubdir
     normalizeSaveDir
-    normalizeStandaloneOptions
+    normalizeStandaloneOptionsWith
     ;
 in
 {
@@ -35,7 +35,7 @@ in
       executable' = (requireRef "executable" "${context}.executable" executable).value;
       saveDir' = normalizeSaveDir "${context}.saveDir" saveDir;
       homePath' = normalizeRelativeSubdir "${context}.homePath" homePath;
-      options' = normalizeStandaloneOptions "${context}.options" options;
+      options' = normalizeStandaloneOptionsWith { allowApply = true; } "${context}.options" options;
       rules' = normalizeRules "${context}.rules" rules;
       document = {
         schema = "nitropod.ioquake3.template";

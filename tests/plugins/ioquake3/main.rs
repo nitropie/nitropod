@@ -11,7 +11,7 @@ mod display_tool;
 
 use nitropod::json::{parse, Json};
 use nitropod::schema;
-use nitropod::{Ioquake3Template, IOQUAKE3_TEMPLATE_SCHEMA_ID};
+use nitropod::{evaluate, handler_for, Ioquake3Template, Root, IOQUAKE3_TEMPLATE_SCHEMA_ID};
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -735,5 +735,511 @@ fn repair_only_drops_a_static_resolution_without_a_display_section() {
     assert_eq!(
         repaired_selection(&scratch, r#"{"options.resolution": "800x600"}"#),
         selection_of("{}")
+    );
+}
+
+fn wrap_options(optional: Option<bool>, default_value: &str) -> Json {
+    let mut options = parse(&format!(
+        r#"{{
+          "renderer": {{
+            "type": {{"enum": ["opengl2", "opengl1"]}},
+            "default": "opengl2",
+            "metadata": {{
+              "label": "Renderer",
+              "category": "Video",
+              "valueLabels": {{"opengl2": "OpenGL 2", "opengl1": "OpenGL 1"}}
+            }}
+          }},
+          "vsync": {{
+            "type": {{"enum": ["on", "off"]}},
+            "default": "on",
+            "metadata": {{"label": "VSync", "category": "Video"}}
+          }},
+          "gamemode": {{
+            "type": {{"enum": ["off", "on"]}},
+            "default": "{default_value}",
+            "metadata": {{"label": "Game mode", "category": "Game"}},
+            "apply": {{
+              "on": [{{"action": "wrapWith", "tool": "gamemode@latest"}}],
+              "off": []
+            }}
+          }}
+        }}"#
+    ))
+    .expect("wrap options json");
+    if let Some(optional) = optional {
+        let gamemode = support_json::field_mut(&mut options, "gamemode");
+        let apply = support_json::field_mut(gamemode, "apply");
+        let actions = support_json::array_mut(support_json::field_mut(apply, "on"));
+        actions[0]
+            .as_object_mut()
+            .expect("wrapWith action object")
+            .insert("optional".to_string(), Json::Bool(optional));
+    }
+    options
+}
+
+fn add_gamemode_rule(scratch: &TempRoot) {
+    scratch.mutate("templates/quake3/quake3-ioquake3.json", |document| {
+        document.insert(
+            "rules",
+            parse(
+                r#"[{
+                  "id": "gamemode_required",
+                  "if": {"path": "options.gamemode", "equals": "on"},
+                  "requires": {"tool": "gamemode@latest"}
+                }]"#,
+            )
+            .expect("rule json"),
+        );
+    });
+}
+
+fn install_gamemode_tool(scratch: &TempRoot) -> PathBuf {
+    let bin = scratch.path().join("bin");
+    fs::create_dir_all(&bin).expect("create bin");
+    let wrapper = bin.join("gamemode-wrapper");
+    let record = scratch.path().join("gamemode-record");
+    fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\n{{\n  for arg in \"$@\"; do printf 'ARG=%s\\n' \"$arg\"; done\n}} > \"{}\"\nexec \"$@\"\n",
+            record.display()
+        ),
+    )
+    .expect("write wrapper stub");
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).expect("chmod wrapper stub");
+    scratch.mutate("catalog/tools/gamemode-1.8.2.json", |document| {
+        document.insert("exec", Json::String(wrapper.to_string_lossy().into_owned()));
+    });
+    record
+}
+
+fn remove_gamemode_tool(scratch: &TempRoot) {
+    fs::remove_file(scratch.path().join("catalog/tools/gamemode-1.8.2.json"))
+        .expect("remove gamemode tool");
+    scratch.mutate(support::TOOL_ALIASES_FIXTURE, |document| {
+        document
+            .as_object_mut()
+            .expect("aliases object")
+            .get_mut("tools")
+            .and_then(Json::as_object_mut)
+            .expect("tool aliases")
+            .remove("gamemode");
+    });
+}
+
+fn wrapper_args(record: &Path) -> Vec<String> {
+    fs::read_to_string(record)
+        .unwrap_or_else(|error| panic!("read wrapper record {}: {}", record.display(), error))
+        .lines()
+        .filter_map(|line| line.strip_prefix("ARG=").map(str::to_string))
+        .collect()
+}
+
+fn make_ioquake3_content(scratch: &TempRoot) -> (PathBuf, PathBuf) {
+    let q3_root = scratch.path().join("roms/quake3");
+    let base_dir = q3_root.join("baseq3");
+    fs::create_dir_all(&base_dir).expect("create baseq3");
+    fs::write(base_dir.join("pak0.pk3"), b"pk3").expect("write pk3");
+    let manifest = base_dir.join("missionpack.game");
+    fs::write(
+        &manifest,
+        r#"{"schema":"nitropod.game","version":1,"content":"pak0.pk3","engines":{"ioquake3":{"extension":"missionpack"}}}"#,
+    )
+    .expect("write manifest");
+    (q3_root, manifest)
+}
+
+fn gamemode_row(document: &Json) -> &Json {
+    document
+        .get("rows")
+        .and_then(Json::as_array)
+        .expect("rows")
+        .iter()
+        .find(|row| row.get("path").and_then(Json::as_str) == Some("options.gamemode"))
+        .expect("gamemode row")
+}
+
+#[test]
+fn ioquake3_wrap_with_rejects_other_action_kinds() {
+    let scratch = TempRoot::from_fixture("ioquake3-wrap-bad-action");
+    setup_ioquake3_root(&scratch, Some(wrap_options(None, "on")));
+    for action in [
+        r#"{"action": "addArgs", "args": ["--x"]}"#,
+        r#"{"action": "setKey", "target": "core", "key": "k", "value": "v"}"#,
+    ] {
+        let replacement = parse(action).expect("action json");
+        scratch.mutate("templates/quake3/quake3-ioquake3.json", |document| {
+            let options = support_json::field_mut(document, "options");
+            let gamemode = support_json::field_mut(options, "gamemode");
+            let apply = support_json::field_mut(gamemode, "apply");
+            let actions = support_json::array_mut(support_json::field_mut(apply, "on"));
+            actions[0] = replacement.clone();
+        });
+        let error = Root::load(scratch.path()).expect_err("non-wrapWith action must fail");
+        assert_eq!(error.code(), "invalid_document");
+        assert!(
+            error.to_string().contains("options.gamemode.apply.on[0]"),
+            "unexpected error: {}",
+            error
+        );
+    }
+}
+
+#[test]
+fn ioquake3_strict_wrap_with_present_wraps_and_preserves_args_order() {
+    let scratch = TempRoot::from_fixture("ioquake3-wrap-strict-present");
+    let (fake_home, runtime) = setup_ioquake3_root(&scratch, Some(wrap_options(None, "on")));
+    add_gamemode_rule(&scratch);
+    enable_display(&scratch);
+    let bin = display_tool::install(&scratch);
+    display_tool::answer(
+        &bin,
+        "resolve.json",
+        &display_tool::resolve_answer(0, 1280, 720, 50),
+    );
+    let wrapper_record = install_gamemode_tool(&scratch);
+    let (q3_root, manifest) = make_ioquake3_content(&scratch);
+    let preset_path = scratch
+        .path()
+        .join(format!("presets/quake3/{PRESET_ID}.json"));
+    let record = scratch.path().join("record-strict-present");
+    let out = run_cli(
+        &scratch,
+        &fake_home,
+        &runtime,
+        &[
+            "run",
+            "--system",
+            "quake3",
+            "--config",
+            &preset_path.to_string_lossy(),
+            "--",
+            &manifest.to_string_lossy(),
+        ],
+        Some(&record),
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.stderr.is_empty());
+    let expected_args = vec![
+        "+set".to_string(),
+        "fs_basepath".to_string(),
+        q3_root.to_string_lossy().into_owned(),
+        "+set".to_string(),
+        "com_homepath".to_string(),
+        "ioquake3".to_string(),
+        "+set".to_string(),
+        "fs_game".to_string(),
+        "missionpack".to_string(),
+        "+set".to_string(),
+        "cl_renderer".to_string(),
+        "opengl2".to_string(),
+        "+set".to_string(),
+        "r_preferOpenGLES".to_string(),
+        "1".to_string(),
+        "+set".to_string(),
+        "r_fullscreen".to_string(),
+        "1".to_string(),
+        "+set".to_string(),
+        "r_mode".to_string(),
+        "-1".to_string(),
+        "+set".to_string(),
+        "r_customwidth".to_string(),
+        "1280".to_string(),
+        "+set".to_string(),
+        "r_customheight".to_string(),
+        "720".to_string(),
+        "+set".to_string(),
+        "r_displayRefresh".to_string(),
+        "50".to_string(),
+        "+set".to_string(),
+        "r_swapInterval".to_string(),
+        "1".to_string(),
+    ];
+    let mut expected_wrapper = vec![scratch
+        .path()
+        .join("bin/ioquake3")
+        .to_string_lossy()
+        .into_owned()];
+    expected_wrapper.extend(expected_args.clone());
+    assert_eq!(wrapper_args(&wrapper_record), expected_wrapper);
+    let (home, dir_ok, args) = parse_record(&record);
+    assert_eq!(home, fake_home.join("saves/ports/quake3").to_string_lossy());
+    assert_eq!(dir_ok, "yes");
+    assert_eq!(args, expected_args);
+}
+
+#[test]
+fn ioquake3_strict_wrap_with_without_rule_is_rejected_at_load() {
+    let scratch = TempRoot::from_fixture("ioquake3-wrap-strict-no-rule");
+    setup_ioquake3_root(&scratch, Some(wrap_options(None, "on")));
+    let error = Root::load(scratch.path()).expect_err("strict wrapper without rule must fail");
+    assert_eq!(error.code(), "invalid_document");
+    assert_eq!(
+        error.to_string(),
+        "invalid \"nitropod.ioquake3.template\" document at templates/quake3/quake3-ioquake3.json: wrapWith tool \"gamemode@latest\" on option \"options.gamemode\" value \"on\" needs an unconditional matching requires-tool rule"
+    );
+}
+
+#[test]
+fn ioquake3_strict_wrap_with_missing_tool_reports_required_tool_error() {
+    let scratch = TempRoot::from_fixture("ioquake3-wrap-strict-missing");
+    let (fake_home, runtime) = setup_ioquake3_root(&scratch, Some(wrap_options(None, "on")));
+    add_gamemode_rule(&scratch);
+    remove_gamemode_tool(&scratch);
+    let (_, manifest) = make_ioquake3_content(&scratch);
+    let preset_path = scratch
+        .path()
+        .join(format!("presets/quake3/{PRESET_ID}.json"));
+    let preset_text = preset_path.to_string_lossy().into_owned();
+
+    let out = run_cli(
+        &scratch,
+        &fake_home,
+        &runtime,
+        &["validate", "--system", "quake3", "--config", &preset_text],
+        None,
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let validation = parse(&String::from_utf8(out.stdout).expect("stdout utf8")).expect("json");
+    assert_eq!(
+        validation.get("status").and_then(Json::as_str),
+        Some("incompatible")
+    );
+
+    let out = run_cli(
+        &scratch,
+        &fake_home,
+        &runtime,
+        &["options", "--system", "quake3", "--config", &preset_text],
+        None,
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let options = parse(&String::from_utf8(out.stdout).expect("stdout utf8")).expect("json");
+    assert_eq!(
+        gamemode_row(&options).get("availability"),
+        Some(
+            &parse(r#"{"available": false, "reason": "gamemode_required"}"#).expect("availability")
+        )
+    );
+
+    let record = scratch.path().join("record-strict-missing");
+    let out = run_cli(
+        &scratch,
+        &fake_home,
+        &runtime,
+        &[
+            "run",
+            "--system",
+            "quake3",
+            "--config",
+            &preset_text,
+            "--",
+            &manifest.to_string_lossy(),
+        ],
+        Some(&record),
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(78),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!record.exists());
+    let error = parse(&String::from_utf8(out.stderr).expect("stderr utf8")).expect("error json");
+    assert_eq!(
+        error.get("code").and_then(Json::as_str),
+        Some("config_error")
+    );
+    assert_eq!(
+        error.get("message").and_then(Json::as_str),
+        Some("preset is incompatible: options.gamemode: rule-violated (rule gamemode_required)")
+    );
+
+    let root = Root::load(scratch.path()).expect("load strict root");
+    let preset = root.presets.get(PRESET_ID).expect("preset");
+    let evaluation = evaluate(&root, "quake3", preset).expect("evaluate");
+    let template = root.template("quake3-ioquake3").expect("template");
+    let launch_dir = scratch.path().join("planned-launch");
+    let error = handler_for(template)
+        .compose(&root, template, &evaluation.config, &manifest, &launch_dir)
+        .expect_err("strict wrapper without tool must fail");
+    assert_eq!(error.code(), "config_error");
+    assert_eq!(
+        error.to_string(),
+        "required tool \"gamemode@latest\" is unavailable: unknown tool ref \"gamemode@latest\" at <resolve>"
+    );
+}
+
+#[test]
+fn ioquake3_optional_wrap_with_present_wraps() {
+    let scratch = TempRoot::from_fixture("ioquake3-wrap-optional-present");
+    let (fake_home, runtime) = setup_ioquake3_root(&scratch, Some(wrap_options(Some(true), "on")));
+    let wrapper_record = install_gamemode_tool(&scratch);
+    let (q3_root, manifest) = make_ioquake3_content(&scratch);
+    let preset_path = scratch
+        .path()
+        .join(format!("presets/quake3/{PRESET_ID}.json"));
+    let record = scratch.path().join("record-optional-present");
+    let out = run_cli(
+        &scratch,
+        &fake_home,
+        &runtime,
+        &[
+            "run",
+            "--system",
+            "quake3",
+            "--config",
+            &preset_path.to_string_lossy(),
+            "--",
+            &manifest.to_string_lossy(),
+        ],
+        Some(&record),
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.stderr.is_empty());
+    let expected_wrapper_prefix = vec![
+        scratch
+            .path()
+            .join("bin/ioquake3")
+            .to_string_lossy()
+            .into_owned(),
+        "+set".to_string(),
+        "fs_basepath".to_string(),
+        q3_root.to_string_lossy().into_owned(),
+        "+set".to_string(),
+        "com_homepath".to_string(),
+        "ioquake3".to_string(),
+        "+set".to_string(),
+        "fs_game".to_string(),
+        "missionpack".to_string(),
+    ];
+    assert_eq!(wrapper_args(&wrapper_record)[..10], expected_wrapper_prefix);
+    let (home, dir_ok, _) = parse_record(&record);
+    assert_eq!(home, fake_home.join("saves/ports/quake3").to_string_lossy());
+    assert_eq!(dir_ok, "yes");
+}
+
+#[test]
+fn ioquake3_optional_wrap_with_tool_absent_is_compatible_and_runs_unwrapped() {
+    let scratch = TempRoot::from_fixture("ioquake3-wrap-optional-absent");
+    let (fake_home, runtime) = setup_ioquake3_root(&scratch, Some(wrap_options(Some(true), "on")));
+    remove_gamemode_tool(&scratch);
+    let (q3_root, manifest) = make_ioquake3_content(&scratch);
+    let preset_path = scratch
+        .path()
+        .join(format!("presets/quake3/{PRESET_ID}.json"));
+    let preset_text = preset_path.to_string_lossy().into_owned();
+
+    let out = run_cli(
+        &scratch,
+        &fake_home,
+        &runtime,
+        &["validate", "--system", "quake3", "--config", &preset_text],
+        None,
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.stderr.is_empty());
+    let validation = parse(&String::from_utf8(out.stdout).expect("stdout utf8")).expect("json");
+    assert_eq!(
+        validation.get("status").and_then(Json::as_str),
+        Some("compatible")
+    );
+    assert_eq!(validation.get("problems"), Some(&Json::Array(Vec::new())));
+
+    let out = run_cli(
+        &scratch,
+        &fake_home,
+        &runtime,
+        &["options", "--system", "quake3", "--config", &preset_text],
+        None,
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.stderr.is_empty());
+    let options = parse(&String::from_utf8(out.stdout).expect("stdout utf8")).expect("json");
+    let gamemode = gamemode_row(&options);
+    assert_eq!(
+        gamemode.get("availability"),
+        Some(&parse(r#"{"available": true}"#).expect("availability"))
+    );
+    assert_eq!(gamemode.get("default").and_then(Json::as_str), Some("on"));
+    assert_eq!(gamemode.get("value").and_then(Json::as_str), Some("on"));
+    assert_eq!(gamemode.get("problems"), Some(&Json::Array(Vec::new())));
+
+    let record = scratch.path().join("record-optional-absent");
+    let out = run_cli(
+        &scratch,
+        &fake_home,
+        &runtime,
+        &[
+            "run",
+            "--system",
+            "quake3",
+            "--config",
+            &preset_text,
+            "--",
+            &manifest.to_string_lossy(),
+        ],
+        Some(&record),
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        "nitropod: wrapper tool \"gamemode@latest\" is not applied: unknown tool ref \"gamemode@latest\" at <resolve>\n"
+    );
+    let (home, dir_ok, args) = parse_record(&record);
+    assert_eq!(home, fake_home.join("saves/ports/quake3").to_string_lossy());
+    assert_eq!(dir_ok, "yes");
+    assert!(args
+        .windows(3)
+        .any(|w| w == ["+set", "fs_basepath", &q3_root.to_string_lossy()]));
+}
+
+#[test]
+fn ioquake3_optional_wrap_with_requires_tool_rule_is_rejected_at_load() {
+    let scratch = TempRoot::from_fixture("ioquake3-wrap-optional-rule");
+    setup_ioquake3_root(&scratch, Some(wrap_options(Some(true), "on")));
+    add_gamemode_rule(&scratch);
+    let error = Root::load(scratch.path()).expect_err("optional wrapper with rule must fail");
+    assert_eq!(error.code(), "invalid_document");
+    assert_eq!(
+        error.to_string(),
+        "invalid \"nitropod.ioquake3.template\" document at templates/quake3/quake3-ioquake3.json: optional wrapWith tool \"gamemode@latest\" on option \"options.gamemode\" value \"on\" must not have an unconditional matching requires-tool rule"
     );
 }
