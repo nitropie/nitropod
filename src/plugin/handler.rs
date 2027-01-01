@@ -32,6 +32,9 @@ pub struct LaunchPlan {
     pub stdin: StdinPolicy,
     pub env: BTreeMap<String, String>,
     pub ensure_dirs: Vec<PathBuf>,
+    /// Working directory for the launched process, relative to the launch
+    /// directory. `None` keeps the current working directory of nitropod.
+    pub working_dir: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

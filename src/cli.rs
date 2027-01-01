@@ -427,6 +427,9 @@ fn execute<W: Write, E: Write>(
                     .link_catalog(&link.path, &link.catalog_path)
                     .map_err(launch_error)?;
             }
+            runtime
+                .change_working_dir(plan.working_dir.as_deref())
+                .map_err(launch_error)?;
             Err(launch_error(runtime.exec_with_env(
                 &plan.program,
                 &plan.prefix_args,

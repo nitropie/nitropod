@@ -92,5 +92,6 @@ fn compose_generic(
         stdin: StdinPolicy::Inherit,
         env: BTreeMap::new(),
         ensure_dirs: Vec::new(),
+        working_dir: None,
     })
 }

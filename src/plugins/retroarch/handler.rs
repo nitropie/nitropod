@@ -457,6 +457,7 @@ fn assemble_launch_plan(
         stdin: template.launch_stdin,
         env: BTreeMap::new(),
         ensure_dirs: Vec::new(),
+        working_dir: None,
     })
 }
 

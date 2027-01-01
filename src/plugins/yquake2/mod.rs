@@ -254,5 +254,6 @@ fn compose_yquake2(
         stdin: StdinPolicy::Inherit,
         env,
         ensure_dirs,
+        working_dir: None,
     })
 }

@@ -208,5 +208,6 @@ fn compose_ioquake3(
         stdin: StdinPolicy::Inherit,
         env,
         ensure_dirs,
+        working_dir: None,
     })
 }

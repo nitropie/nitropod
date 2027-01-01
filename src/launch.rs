@@ -309,6 +309,50 @@ impl LaunchRuntime {
         &self.dir
     }
 
+    /// Changes the working directory of the calling process to a path inside
+    /// the launch directory. `None` keeps the current working directory. The
+    /// launch directory itself is valid, and so are its existing
+    /// subdirectories such as symlinked content.
+    pub fn change_working_dir(&self, working_dir: Option<&Path>) -> Result<(), LaunchError> {
+        let Some(working_dir) = working_dir else {
+            return Ok(());
+        };
+        if working_dir.as_os_str().is_empty() {
+            return Err(LaunchError::InvalidPath {
+                path: working_dir.to_path_buf(),
+            });
+        }
+        let relative = if let Ok(relative) = working_dir.strip_prefix(&self.dir) {
+            relative.to_path_buf()
+        } else if let Ok(relative) = working_dir.strip_prefix(&self.canonical_dir) {
+            relative.to_path_buf()
+        } else if working_dir.is_absolute() {
+            return Err(LaunchError::PathEscapes {
+                path: working_dir.to_path_buf(),
+            });
+        } else {
+            working_dir.to_path_buf()
+        };
+        let mut clean = PathBuf::new();
+        for component in relative.components() {
+            match component {
+                Component::Normal(part) => clean.push(part),
+                Component::CurDir => {}
+                Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                    return Err(LaunchError::PathEscapes {
+                        path: working_dir.to_path_buf(),
+                    });
+                }
+            }
+        }
+        let canonical = self.canonical_dir.join(&clean);
+        self.check_existing_ancestor(&canonical, working_dir)?;
+        std::env::set_current_dir(&canonical).map_err(|error| LaunchError::LaunchDirectory {
+            path: working_dir.to_path_buf(),
+            message: error.to_string(),
+        })
+    }
+
     pub fn write_file(
         &self,
         destination: &Path,
