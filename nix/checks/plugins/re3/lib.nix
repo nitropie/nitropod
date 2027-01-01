@@ -333,6 +333,69 @@ let
     else
       throw "nitropod-lib-check: re3 assertions failed: valid=${builtins.toString validOk} invalid=${builtins.toString invalidOk}";
 
+  wrapOptionalAssertion =
+    let
+      optionalTemplate = mkRe3Template (
+        templateArgs
+        // {
+          id = "gta3-re3-optional-wrap";
+          rules = [ ];
+          options = {
+            gamemode = templateArgs.options.gamemode // {
+              apply = {
+                on = [
+                  {
+                    action = "wrapWith";
+                    tool = gamemodeTool.ref;
+                    optional = true;
+                  }
+                ];
+              };
+            };
+          };
+        }
+      );
+      falseTemplate = mkRe3Template (
+        templateArgs
+        // {
+          id = "gta3-re3-optional-wrap-false";
+          rules = [ ];
+          options = {
+            gamemode = templateArgs.options.gamemode // {
+              apply = {
+                on = [
+                  {
+                    action = "wrapWith";
+                    tool = gamemodeTool.ref;
+                    optional = false;
+                  }
+                ];
+              };
+            };
+          };
+        }
+      );
+      emitsOk =
+        optionalTemplate.document.options.gamemode.apply.on == [
+          {
+            action = "wrapWith";
+            tool = "gamemode@1.8.2";
+            optional = true;
+          }
+        ];
+      falseOmittedOk =
+        falseTemplate.document.options.gamemode.apply.on == [
+          {
+            action = "wrapWith";
+            tool = "gamemode@1.8.2";
+          }
+        ];
+    in
+    if emitsOk && falseOmittedOk then
+      true
+    else
+      throw "nitropod-lib-check: re3 optional wrap assertions failed: emits=${builtins.toString emitsOk} falseOmitted=${builtins.toString falseOmittedOk}";
+
   standaloneRoot = mkRoot {
     catalog = [
       gamemodeTool
@@ -361,6 +424,7 @@ in
   assertions = [
     re3Assertion
     displayAssertion
+    wrapOptionalAssertion
   ];
   expectedFailures = [ ];
   shellChecks = ''

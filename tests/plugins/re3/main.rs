@@ -11,7 +11,7 @@ mod display_tool;
 
 use nitropod::json::{parse, Json};
 use nitropod::schema;
-use nitropod::{Re3Template, RE3_TEMPLATE_SCHEMA_ID};
+use nitropod::{Re3Template, Root, RE3_TEMPLATE_SCHEMA_ID};
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -215,6 +215,53 @@ fn gamemode_options() -> Json {
         }"#,
     )
     .expect("options json")
+}
+
+fn optional_gamemode_options(default: &str) -> Json {
+    parse(&format!(
+        r#"{{
+          "gamemode": {{
+            "type": {{"enum": ["off", "on"]}},
+            "default": "{default}",
+            "metadata": {{"label": "Game mode"}},
+            "apply": {{
+              "on": [{{"action": "wrapWith", "tool": "gamemode@latest", "optional": true}}],
+              "off": []
+            }}
+          }}
+        }}"#
+    ))
+    .expect("optional options json")
+}
+
+fn clear_re3_rules(scratch: &TempRoot) {
+    scratch.mutate("templates/gta3/gta3-re3.json", |document| {
+        document.insert("rules", Json::Array(Vec::new()));
+    });
+}
+
+fn remove_gamemode_tool(scratch: &TempRoot) {
+    fs::remove_file(scratch.path().join("catalog/tools/gamemode-1.8.2.json"))
+        .expect("remove gamemode tool");
+    scratch.mutate(support::TOOL_ALIASES_FIXTURE, |document| {
+        document
+            .as_object_mut()
+            .expect("aliases object")
+            .get_mut("tools")
+            .and_then(|tools| tools.as_object_mut())
+            .expect("tool aliases")
+            .remove("gamemode");
+    });
+}
+
+fn row<'a>(document: &'a Json, path: &str) -> &'a Json {
+    document
+        .get("rows")
+        .and_then(Json::as_array)
+        .expect("rows")
+        .iter()
+        .find(|row| row.get("path").and_then(Json::as_str) == Some(path))
+        .unwrap_or_else(|| panic!("missing row {path}"))
 }
 
 #[test]
@@ -449,6 +496,252 @@ fn re3_launch_wraps_with_gamemode_when_selected() {
     let stub = scratch.path().join("bin/re3");
     assert_eq!(wrapped, format!("WRAPPED={}\n", stub.to_string_lossy()));
     assert!(record.exists(), "the wrapped game stub ran");
+}
+
+#[test]
+fn re3_optional_wrap_with_tool_present_wraps_like_strict() {
+    let scratch = TempRoot::from_fixture("re3-optional-present");
+    let (fake_home, runtime, manifest, _payload) =
+        setup_re3_root(&scratch, optional_gamemode_options("on"));
+    clear_re3_rules(&scratch);
+    let wrapper = scratch.path().join("bin/stub-gamemode");
+    write_stub(
+        &wrapper,
+        "#!/bin/sh\nprintf 'WRAPPED=%s\\n' \"$1\" > \"$GAMEMODE_RECORD\"\nexec \"$@\"\n",
+    );
+    scratch.mutate("catalog/tools/gamemode-1.8.2.json", |document| {
+        document.insert("exec", Json::String(wrapper.to_string_lossy().into_owned()));
+    });
+
+    let preset_path = scratch
+        .path()
+        .join(format!("presets/gta3/{PRESET_ID}.json"));
+    let record = scratch.path().join("record");
+    let gamemode_record = scratch.path().join("gamemode-record");
+    let out = {
+        let mut cmd = Command::new(BIN);
+        cmd.arg("--root")
+            .arg(scratch.path())
+            .args(["run", "--system", "gta3", "--config"])
+            .arg(&preset_path)
+            .arg("--")
+            .arg(&manifest)
+            .env("HOME", &fake_home)
+            .env("XDG_RUNTIME_DIR", &runtime)
+            .env("STUB_RECORD", &record)
+            .env("GAMEMODE_RECORD", &gamemode_record);
+        cmd.output().expect("run nitropod")
+    };
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.stderr.is_empty());
+    let wrapped = fs::read_to_string(&gamemode_record).expect("read gamemode record");
+    let stub = scratch.path().join("bin/re3");
+    assert_eq!(wrapped, format!("WRAPPED={}\n", stub.to_string_lossy()));
+    assert!(record.exists(), "the wrapped game stub ran");
+}
+
+#[test]
+fn re3_optional_wrap_with_tool_absent_is_compatible_and_runs_unwrapped() {
+    let scratch = TempRoot::from_fixture("re3-optional-absent");
+    let (fake_home, runtime, manifest, _payload) =
+        setup_re3_root(&scratch, optional_gamemode_options("on"));
+    clear_re3_rules(&scratch);
+    remove_gamemode_tool(&scratch);
+    let preset_path = scratch
+        .path()
+        .join(format!("presets/gta3/{PRESET_ID}.json"));
+    let preset_text = preset_path.to_string_lossy().into_owned();
+
+    let out = run_cli(
+        &scratch,
+        &fake_home,
+        &runtime,
+        &["validate", "--system", "gta3", "--config", &preset_text],
+        None,
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.stderr.is_empty());
+    let validation = parse(&String::from_utf8(out.stdout).expect("stdout utf8")).expect("json");
+    assert_eq!(
+        validation.get("status").and_then(Json::as_str),
+        Some("compatible")
+    );
+    assert_eq!(validation.get("problems"), Some(&Json::Array(Vec::new())));
+
+    let out = run_cli(
+        &scratch,
+        &fake_home,
+        &runtime,
+        &["options", "--system", "gta3", "--config", &preset_text],
+        None,
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.stderr.is_empty());
+    let options = parse(&String::from_utf8(out.stdout).expect("stdout utf8")).expect("json");
+    let gamemode = row(&options, "options.gamemode");
+    assert_eq!(
+        gamemode.get("availability"),
+        Some(&parse(r#"{"available": true}"#).expect("availability"))
+    );
+    assert_eq!(gamemode.get("default").and_then(Json::as_str), Some("on"));
+    assert_eq!(gamemode.get("value").and_then(Json::as_str), Some("on"));
+    assert_eq!(gamemode.get("problems"), Some(&Json::Array(Vec::new())));
+
+    let record = scratch.path().join("record");
+    let out = run_cli(
+        &scratch,
+        &fake_home,
+        &runtime,
+        &[
+            "run",
+            "--system",
+            "gta3",
+            "--config",
+            &preset_text,
+            "--",
+            &manifest.to_string_lossy(),
+        ],
+        Some(&record),
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        "nitropod: wrapper tool \"gamemode@latest\" is not applied: unknown tool ref \"gamemode@latest\" at <resolve>\n"
+    );
+    assert!(record.exists(), "the unwrapped game stub ran");
+}
+
+#[test]
+fn re3_optional_wrap_with_requires_tool_rule_is_rejected_at_load() {
+    let scratch = TempRoot::from_fixture("re3-optional-rule");
+    setup_re3_root(&scratch, optional_gamemode_options("off"));
+    let error = Root::load(scratch.path()).expect_err("optional wrapper with rule must fail");
+    assert_eq!(error.code(), "invalid_document");
+    assert_eq!(
+        error.to_string(),
+        "invalid \"nitropod.re3.template\" document at templates/gta3/gta3-re3.json: optional wrapWith tool \"gamemode@latest\" on option \"options.gamemode\" value \"on\" must not have an unconditional matching requires-tool rule"
+    );
+}
+
+#[test]
+fn re3_strict_missing_gamemode_tool_refuses_before_exec() {
+    let scratch = TempRoot::from_fixture("re3-strict-absent");
+    let (fake_home, runtime, manifest, _payload) = setup_re3_root(&scratch, gamemode_options());
+    remove_gamemode_tool(&scratch);
+    let preset_path = scratch
+        .path()
+        .join(format!("presets/gta3/{PRESET_ID}.json"));
+    scratch.mutate(&format!("presets/gta3/{PRESET_ID}.json"), |document| {
+        document.insert(
+            "selection",
+            parse(r#"{"options.gamemode": "on"}"#).expect("selection"),
+        );
+    });
+    let preset_text = preset_path.to_string_lossy().into_owned();
+
+    let out = run_cli(
+        &scratch,
+        &fake_home,
+        &runtime,
+        &["validate", "--system", "gta3", "--config", &preset_text],
+        None,
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let validation = parse(&String::from_utf8(out.stdout).expect("stdout utf8")).expect("json");
+    assert_eq!(
+        validation.get("status").and_then(Json::as_str),
+        Some("incompatible")
+    );
+    assert_eq!(
+        validation.get("problems"),
+        Some(
+            &parse(
+                r#"[{
+                  "path": "options.gamemode",
+                  "kind": "rule-violated",
+                  "rule": "gamemode_required",
+                  "paths": ["options.gamemode"],
+                  "value": "on"
+                }]"#
+            )
+            .expect("validation problem")
+        )
+    );
+
+    let out = run_cli(
+        &scratch,
+        &fake_home,
+        &runtime,
+        &["options", "--system", "gta3", "--config", &preset_text],
+        None,
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let options = parse(&String::from_utf8(out.stdout).expect("stdout utf8")).expect("json");
+    let gamemode = row(&options, "options.gamemode");
+    assert_eq!(
+        gamemode.get("availability"),
+        Some(
+            &parse(r#"{"available": false, "reason": "gamemode_required"}"#).expect("availability")
+        )
+    );
+
+    let record = scratch.path().join("record");
+    let out = run_cli(
+        &scratch,
+        &fake_home,
+        &runtime,
+        &[
+            "run",
+            "--system",
+            "gta3",
+            "--config",
+            &preset_text,
+            "--",
+            &manifest.to_string_lossy(),
+        ],
+        Some(&record),
+    );
+    assert_eq!(out.status.code(), Some(78));
+    let error = parse(&String::from_utf8(out.stderr).expect("stderr utf8")).expect("error json");
+    assert_eq!(
+        error.get("code").and_then(Json::as_str),
+        Some("config_error")
+    );
+    assert_eq!(
+        error.get("message").and_then(Json::as_str),
+        Some("preset is incompatible: options.gamemode: rule-violated (rule gamemode_required)")
+    );
+    assert!(!record.exists());
 }
 
 #[test]

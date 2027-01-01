@@ -35,6 +35,8 @@ pub struct LaunchPlan {
     /// Working directory for the launched process, relative to the launch
     /// directory. `None` keeps the current working directory of nitropod.
     pub working_dir: Option<PathBuf>,
+    /// Non-fatal notes to print on stderr before launching.
+    pub notes: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

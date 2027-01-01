@@ -417,6 +417,9 @@ fn execute<W: Write, E: Write>(
             let plan = handler
                 .compose_for_game(&root, template, &config, &game, runtime.path())
                 .map_err(handler_error)?;
+            for note in &plan.notes {
+                let _ = writeln!(stderr, "nitropod: {}", note);
+            }
             for file in &plan.files {
                 runtime
                     .write_file(&file.path, &file.content, file.mode)

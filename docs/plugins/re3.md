@@ -8,8 +8,14 @@ The re3 plugin launches a standalone re3 or reVC port. Its schema is
 `nitropod.re3.template` has a system, an `executable` choice set (`choices` and
 `default`), a `saveDir`, `configDir` and `cacheDir` that must start with `~/` or
 `/`, optional `iniFile` (default `re3.ini`) and `setFile` (default `gta3.set`)
-file names, enum `options` and rules. Every `wrapWith` action needs an
+file names, enum `options` and rules. Every strict `wrapWith` action needs an
 unconditional requires-tool rule for the same option value and tool.
+
+A `wrapWith` action may set `"optional": true` for a best-effort wrapper. An
+optional wrapper has no unconditional matching `requires-tool` rule (the loader
+rejects one), stays compatible in `validate` and `options` whether or not its
+tool is in the catalog, and wraps the launch when the tool is present. When the
+tool is missing the engine launches unwrapped and a note is printed on stderr.
 
 Each executable catalog entry referenced by an re3 template must declare
 `dataDir` (an absolute directory path other than `/`) pointing to its bundled

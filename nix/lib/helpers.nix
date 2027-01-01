@@ -201,10 +201,13 @@ let
     map (
       actionValue:
       let
-        action = ensureKeys context [ "action" "tool" ] (requireAttrs "${context} entry" actionValue);
+        action = ensureKeys context [ "action" "tool" "optional" ] (
+          requireAttrs "${context} entry" actionValue
+        );
         kind = requireNonEmptyString "${context}.action" (
           action.action or (fail "${context} is missing action")
         );
+        optional = if action ? optional then requireBool "${context}.optional" action.optional else false;
       in
       if kind != "wrapWith" then
         fail "${context} action \"${kind}\" is not supported"
@@ -213,6 +216,7 @@ let
           action = "wrapWith";
           tool = refValue "tool" "${context}.tool" (action.tool or (fail "${context} is missing tool"));
         }
+        // optionalAttrs optional { optional = true; }
     ) actions;
 
   normalizeOptionMetadataOptional =

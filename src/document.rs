@@ -554,6 +554,7 @@ pub enum Action {
     },
     WrapWith {
         tool: CatalogRef,
+        optional: bool,
     },
 }
 
@@ -587,9 +588,12 @@ impl Action {
                 object.insert("key", Json::String(key.clone()));
                 object.insert("value", Json::String(value.clone()));
             }
-            Action::WrapWith { tool } => {
+            Action::WrapWith { tool, optional } => {
                 object.insert("action", Json::String("wrapWith".to_string()));
                 object.insert("tool", Json::String(tool.to_string()));
+                if *optional {
+                    object.insert("optional", Json::Bool(true));
+                }
             }
         }
         object
@@ -626,13 +630,25 @@ fn parse_action(value: &Json, schema_id: &str, location: &str) -> Result<Action,
                 value: string_field(object, "value", schema_id, location)?.to_string(),
             })
         }
-        "wrapWith" => Ok(Action::WrapWith {
-            tool: parse_catalog_ref(
+        "wrapWith" => {
+            let tool = parse_catalog_ref(
                 string_field(object, "tool", schema_id, location)?,
                 schema_id,
                 location,
-            )?,
-        }),
+            )?;
+            let optional = match object.get("optional") {
+                None => false,
+                Some(Json::Bool(value)) => *value,
+                Some(_) => {
+                    return Err(invalid(
+                        location,
+                        schema_id,
+                        "field \"optional\" must be a boolean",
+                    ))
+                }
+            };
+            Ok(Action::WrapWith { tool, optional })
+        }
         other => Err(invalid(
             location,
             schema_id,
@@ -1721,6 +1737,55 @@ mod key_rule_tests {
         for key in ["", "plain", "a.b", "with space"] {
             assert!(option_key_is_path_safe(key), "{:?}", key);
         }
+    }
+
+    #[test]
+    fn wrap_with_optional_is_parsed_and_serialized_only_when_true() {
+        let schema = "nitropod.example.template";
+        let strict = parse_action(
+            &json::parse(r#"{"action":"wrapWith","tool":"gamemode@latest"}"#).unwrap(),
+            schema,
+            "location",
+        )
+        .expect("strict wrapWith");
+        assert_eq!(
+            strict,
+            Action::WrapWith {
+                tool: CatalogRef::parse("gamemode@latest").unwrap(),
+                optional: false,
+            }
+        );
+        assert!(strict.to_json().get("optional").is_none());
+
+        let optional = parse_action(
+            &json::parse(r#"{"action":"wrapWith","tool":"gamemode@latest","optional":true}"#)
+                .unwrap(),
+            schema,
+            "location",
+        )
+        .expect("optional wrapWith");
+        assert_eq!(
+            optional,
+            Action::WrapWith {
+                tool: CatalogRef::parse("gamemode@latest").unwrap(),
+                optional: true,
+            }
+        );
+        let serialized = optional.to_json();
+        assert_eq!(serialized.get("optional"), Some(&Json::Bool(true)));
+
+        let error = parse_action(
+            &json::parse(r#"{"action":"wrapWith","tool":"gamemode@latest","optional":"yes"}"#)
+                .unwrap(),
+            schema,
+            "location",
+        )
+        .expect_err("non-boolean optional must fail");
+        assert_eq!(error.code(), "invalid_document");
+        assert_eq!(
+            error.to_string(),
+            "invalid \"nitropod.example.template\" document at location: field \"optional\" must be a boolean"
+        );
     }
 
     #[test]

@@ -191,10 +191,11 @@ pub(crate) fn resolve_extension(
     }
 }
 
-/// Every wrapWith action on an option value must be covered by an
+/// Every strict wrapWith action on an option value must be covered by an
 /// unconditional requires-tool rule for the same option, value and tool,
 /// so that repair and the launch UI surface the missing tool instead of
-/// the launch failing late.
+/// the launch failing late. Optional wrappers launch unwrapped when the tool
+/// is missing, so they must not carry such a rule.
 pub(crate) fn validate_wrap_with_rules(
     options: &BTreeMap<String, TemplateOption>,
     rules: &[Rule],
@@ -207,7 +208,7 @@ pub(crate) fn validate_wrap_with_rules(
         };
         for (value, actions) in apply {
             for action in actions {
-                let Action::WrapWith { tool } = action else {
+                let Action::WrapWith { tool, optional } = action else {
                     continue;
                 };
                 let path = format!("options.{}", name);
@@ -220,7 +221,18 @@ pub(crate) fn validate_wrap_with_rules(
                             RuleConsequence::RequiresTool(rule_tool) if rule_tool == tool
                         )
                 });
-                if !covered {
+                if *optional {
+                    if covered {
+                        return Err(invalid(
+                            location,
+                            schema_id,
+                            format!(
+                                "optional wrapWith tool \"{}\" on option \"{}\" value \"{}\" must not have an unconditional matching requires-tool rule",
+                                tool, path, value
+                            ),
+                        ));
+                    }
+                } else if !covered {
                     return Err(invalid(
                         location,
                         schema_id,
@@ -237,17 +249,18 @@ pub(crate) fn validate_wrap_with_rules(
 }
 
 /// Applies the `wrapWith` actions selected on `options` to `program`, in
-/// option order, and returns the wrapped program with its prefix arguments.
-/// Each wrapper runs the previously built command, so the first applied
-/// wrapper ends up innermost.
+/// option order, and returns the wrapped program with its prefix arguments
+/// and any notes for skipped optional wrappers. Each wrapper runs the
+/// previously built command, so the first applied wrapper ends up innermost.
 pub(crate) fn apply_wrap_with_actions(
     catalog: &dyn CatalogView,
     options: &BTreeMap<String, TemplateOption>,
     effective: &EffectiveConfig,
     mut program: String,
     handler_name: &str,
-) -> Result<(String, Vec<String>), HandlerError> {
+) -> Result<(String, Vec<String>, Vec<String>), HandlerError> {
     let mut prefix_args = Vec::new();
+    let mut notes = Vec::new();
     for (name, option) in options {
         let path = format!("options.{}", name);
         let value = match effective.values.get(&path) {
@@ -265,17 +278,25 @@ pub(crate) fn apply_wrap_with_actions(
         };
         for action in actions {
             match action {
-                Action::WrapWith { tool } => {
-                    let resolved = catalog
-                        .resolve::<Tool>(&tool.to_string())
-                        .map_err(|error| {
-                            HandlerError::config(format!(
+                Action::WrapWith { tool, optional } => {
+                    match catalog.resolve::<Tool>(&tool.to_string()) {
+                        Ok(resolved) => {
+                            prefix_args.insert(0, program);
+                            program = resolved.exec.clone();
+                        }
+                        Err(error) if *optional => {
+                            notes.push(format!(
+                                "wrapper tool \"{}\" is not applied: {}",
+                                tool, error
+                            ));
+                        }
+                        Err(error) => {
+                            return Err(HandlerError::config(format!(
                                 "required tool \"{}\" is unavailable: {}",
                                 tool, error
-                            ))
-                        })?;
-                    prefix_args.insert(0, program);
-                    program = resolved.exec.clone();
+                            )));
+                        }
+                    }
                 }
                 _ => {
                     return Err(HandlerError::config(format!(
@@ -286,7 +307,7 @@ pub(crate) fn apply_wrap_with_actions(
             }
         }
     }
-    Ok((program, prefix_args))
+    Ok((program, prefix_args, notes))
 }
 
 pub(crate) fn parent_of_game_dir(content: &Path, label: &str) -> Result<PathBuf, HandlerError> {

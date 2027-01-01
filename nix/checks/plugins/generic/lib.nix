@@ -274,6 +274,69 @@ let
     else
       throw "nitropod-lib-check: generic executable dataDir assertions failed: emits=${builtins.toString emitsOk} absent=${builtins.toString absentOk} invalid=${builtins.toString invalidOk}";
 
+  wrapOptionalAssertion =
+    let
+      templateWithAction =
+        action:
+        mkGenericTemplate (
+          templateArgs
+          // {
+            id = "test-generic-optional-wrap";
+            rules = [ ];
+            options = {
+              gamemode = templateArgs.options.gamemode // {
+                apply = {
+                  on = [ action ];
+                };
+              };
+            };
+          }
+        );
+      optionalAction = {
+        action = "wrapWith";
+        tool = tool.ref;
+        optional = true;
+      };
+      falseAction = {
+        action = "wrapWith";
+        tool = tool.ref;
+        optional = false;
+      };
+      absentAction = {
+        action = "wrapWith";
+        tool = tool.ref;
+      };
+      emitsOk =
+        (templateWithAction optionalAction).document.options.gamemode.apply.on == [
+          {
+            action = "wrapWith";
+            tool = "gamemode@1.8.2";
+            optional = true;
+          }
+        ];
+      falseOmittedOk =
+        (templateWithAction falseAction).document.options.gamemode.apply.on == [
+          {
+            action = "wrapWith";
+            tool = "gamemode@1.8.2";
+          }
+        ];
+      absentOmittedOk =
+        (templateWithAction absentAction).document.options.gamemode.apply.on == [
+          {
+            action = "wrapWith";
+            tool = "gamemode@1.8.2";
+          }
+        ];
+      nonBoolRejectedOk =
+        placementRejects
+          (templateWithAction (absentAction // { optional = "yes"; })).document;
+    in
+    if emitsOk && falseOmittedOk && absentOmittedOk && nonBoolRejectedOk then
+      true
+    else
+      throw "nitropod-lib-check: generic optional wrap assertions failed: emits=${builtins.toString emitsOk} falseOmitted=${builtins.toString falseOmittedOk} absentOmitted=${builtins.toString absentOmittedOk} nonBoolRejected=${builtins.toString nonBoolRejectedOk}";
+
   genericPreset = mkPreset genericTemplate {
     name = "test-generic";
     aliases = [ ];
@@ -295,6 +358,7 @@ in
   assertions = [
     displayAssertion
     dataDirAssertion
+    wrapOptionalAssertion
   ];
   expectedFailures = [ ];
   shellChecks = ''

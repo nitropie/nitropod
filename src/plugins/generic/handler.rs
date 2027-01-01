@@ -43,7 +43,7 @@ fn compose_generic(
                 executable_selection.reference, error
             ))
         })?;
-    let (program, prefix_args) = apply_wrap_with_actions(
+    let (program, prefix_args, notes) = apply_wrap_with_actions(
         catalog,
         &template.options,
         effective,
@@ -61,5 +61,6 @@ fn compose_generic(
         env: BTreeMap::new(),
         ensure_dirs: Vec::new(),
         working_dir: None,
+        notes,
     })
 }

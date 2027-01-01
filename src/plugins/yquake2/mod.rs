@@ -255,5 +255,6 @@ fn compose_yquake2(
         env,
         ensure_dirs,
         working_dir: None,
+        notes: Vec::new(),
     })
 }

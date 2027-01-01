@@ -241,7 +241,7 @@ fn compose_re3(
             executable_selection.reference
         ))
     })?;
-    let (program, prefix_args) = apply_wrap_with_actions(
+    let (program, prefix_args, notes) = apply_wrap_with_actions(
         catalog,
         &template.options,
         effective,
@@ -305,6 +305,7 @@ fn compose_re3(
         env,
         ensure_dirs: vec![save_dir, config_dir, cache_dir],
         working_dir: Some(PathBuf::from(".")),
+        notes,
     })
 }
 

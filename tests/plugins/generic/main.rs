@@ -860,6 +860,183 @@ fn validate_and_options_report_missing_gamemode_tool_unavailable() {
     );
 }
 
+fn set_optional_gamemode(scratch: &TempRoot, optional: bool, default: &str, clear_rules: bool) {
+    scratch.mutate("templates/n64/mupen64plus-standalone.json", |document| {
+        {
+            let options = json_object_mut(document, "options");
+            let gamemode = json_object_mut(options, "gamemode");
+            gamemode.insert("default", Json::String(default.to_string()));
+            let actions = json_array_mut(json_object_mut(json_object_mut(gamemode, "apply"), "on"));
+            actions[0]
+                .as_object_mut()
+                .expect("wrapWith action object")
+                .insert("optional".to_string(), Json::Bool(optional));
+        }
+        if clear_rules {
+            document.insert("rules", Json::Array(Vec::new()));
+        }
+    });
+}
+
+#[test]
+fn optional_wrap_with_tool_present_wraps_like_strict() {
+    let scratch = TempRoot::from_fixture("generic-optional-present");
+    let stubs = configure_stubs(&scratch);
+    set_optional_gamemode(&scratch, true, "on", true);
+    let root = Root::load(scratch.path()).expect("load optional root");
+    let content = make_content(&scratch, "test.z64");
+    let launch_dir = scratch.path().join("planned-launch");
+    let preset = preset_with_selection(Json::object());
+    let plan = compose_generic(&root, &preset, &content, &launch_dir);
+    assert_eq!(plan.program, stubs.wrapper.to_string_lossy());
+    assert_eq!(
+        plan.prefix_args,
+        vec![stubs.emulator.to_string_lossy().into_owned()]
+    );
+    assert!(plan.notes.is_empty());
+    assert_eq!(
+        plan.args,
+        vec!["--fullscreen".to_string(), "%ROM%".to_string()]
+    );
+
+    let config = write_config(&scratch, "default-on.json", Json::object());
+    let emulator_record = scratch.path().join("emulator-record");
+    let wrapper_record = scratch.path().join("wrapper-record");
+    let output = run_generic(
+        &scratch,
+        scratch.path(),
+        "n64",
+        &config,
+        &content,
+        &emulator_record,
+        &wrapper_record,
+        "0",
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stderr.is_empty());
+    let content_string = content.to_string_lossy().into_owned();
+    let emulator_string = stubs.emulator.to_string_lossy().into_owned();
+    assert_eq!(
+        recorded_lines(&emulator_record),
+        vec!["--fullscreen".to_string(), content_string.clone()]
+    );
+    assert_eq!(
+        recorded_lines(&wrapper_record),
+        vec![emulator_string, "--fullscreen".to_string(), content_string]
+    );
+}
+
+#[test]
+fn optional_wrap_with_tool_absent_is_compatible_and_runs_unwrapped() {
+    let scratch = TempRoot::from_fixture("generic-optional-absent");
+    configure_stubs(&scratch);
+    remove_gamemode_tool(&scratch);
+    set_optional_gamemode(&scratch, true, "on", true);
+    let content = make_content(&scratch, "test.z64");
+    let config = write_config(&scratch, "default-on.json", Json::object());
+    let config_text = config.to_string_lossy().into_owned();
+
+    let output = run_command(
+        &scratch,
+        &root_args(
+            scratch.path(),
+            &["validate", "--system", "n64", "--config", &config_text],
+        ),
+    );
+    let validation = success_document(output);
+    assert_eq!(
+        validation.get("status").and_then(Json::as_str),
+        Some("compatible")
+    );
+    assert_eq!(validation.get("problems"), Some(&Json::Array(Vec::new())));
+
+    let output = run_command(
+        &scratch,
+        &root_args(
+            scratch.path(),
+            &["options", "--system", "n64", "--config", &config_text],
+        ),
+    );
+    let options = success_document(output);
+    let gamemode = row(&options, "options.gamemode");
+    assert_eq!(
+        gamemode.get("availability"),
+        Some(&parse(r#"{"available": true}"#).expect("availability"))
+    );
+    assert_eq!(gamemode.get("default").and_then(Json::as_str), Some("on"));
+    assert_eq!(gamemode.get("value").and_then(Json::as_str), Some("on"));
+    assert_eq!(gamemode.get("problems"), Some(&Json::Array(Vec::new())));
+
+    let emulator_record = scratch.path().join("emulator-record");
+    let wrapper_record = scratch.path().join("wrapper-record");
+    let output = run_generic(
+        &scratch,
+        scratch.path(),
+        "n64",
+        &config,
+        &content,
+        &emulator_record,
+        &wrapper_record,
+        "0",
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "nitropod: wrapper tool \"gamemode@latest\" is not applied: unknown tool ref \"gamemode@latest\" at <resolve>\n"
+    );
+    let content_string = content.to_string_lossy().into_owned();
+    assert_eq!(
+        recorded_lines(&emulator_record),
+        vec!["--fullscreen".to_string(), content_string]
+    );
+    assert!(!wrapper_record.exists());
+}
+
+#[test]
+fn compose_strict_missing_gamemode_tool_keeps_required_tool_error() {
+    let scratch = TempRoot::from_fixture("generic-strict-missing-compose");
+    configure_stubs(&scratch);
+    remove_gamemode_tool(&scratch);
+    let root = Root::load(scratch.path()).expect("load strict root");
+    let content = make_content(&scratch, "test.z64");
+    let launch_dir = scratch.path().join("planned-launch");
+    let evaluation = evaluate(&root, "n64", &preset_with_gamemode(true)).expect("evaluate");
+    let template = root
+        .template("n64-mupen64plus-standalone")
+        .expect("generic template");
+    let error = handler_for(template)
+        .compose(&root, template, &evaluation.config, &content, &launch_dir)
+        .expect_err("strict wrapper without tool must fail");
+    assert_eq!(error.code(), "config_error");
+    assert_eq!(
+        error.to_string(),
+        "required tool \"gamemode@latest\" is unavailable: unknown tool ref \"gamemode@latest\" at <resolve>"
+    );
+}
+
+#[test]
+fn optional_wrap_with_requires_tool_rule_is_rejected_at_load() {
+    let scratch = TempRoot::from_fixture("generic-optional-rule");
+    configure_stubs(&scratch);
+    set_optional_gamemode(&scratch, true, "off", false);
+    let error = Root::load(scratch.path()).expect_err("optional wrapper with rule must fail");
+    assert_eq!(error.code(), "invalid_document");
+    assert_eq!(
+        error.to_string(),
+        "invalid \"nitropod.generic.template\" document at templates/n64/mupen64plus-standalone.json: optional wrapWith tool \"gamemode@latest\" on option \"options.gamemode\" value \"on\" must not have an unconditional matching requires-tool rule"
+    );
+}
+
 #[test]
 fn run_missing_gamemode_tool_refuses_before_exec() {
     let scratch = TempRoot::from_fixture("generic-missing-tool-run");

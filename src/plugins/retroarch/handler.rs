@@ -458,6 +458,7 @@ fn assemble_launch_plan(
         env: BTreeMap::new(),
         ensure_dirs: Vec::new(),
         working_dir: None,
+        notes: Vec::new(),
     })
 }
 
@@ -534,7 +535,7 @@ fn apply_action(
                 )))
             }
         },
-        Action::WrapWith { tool } => {
+        Action::WrapWith { tool, .. } => {
             return Err(HandlerError::config(format!(
                 "wrapWith tool \"{}\" is not supported by the retroarch handler",
                 tool
