@@ -1,8 +1,10 @@
 //! Option row types that engine plugins fill and the options document renders.
 
-use crate::document::{DisplayDecl, OptionDef, SelectionValue, TemplateOption, DISPLAY_PATH};
+use crate::document::{
+    ChoiceSet, DisplayDecl, OptionDef, SelectionValue, TemplateOption, DISPLAY_PATH,
+};
 use crate::json::Json;
-use crate::plugin::EffectiveConfig;
+use crate::plugin::{CatalogView, EffectiveConfig};
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -107,6 +109,55 @@ pub(crate) fn append_display_row(
         },
     );
     order.push(DISPLAY_PATH.to_string());
+}
+
+pub(crate) fn append_executable_choice_row(
+    catalog: &dyn CatalogView,
+    executable: &ChoiceSet,
+    effective: &EffectiveConfig,
+    explicit_paths: &BTreeSet<String>,
+    rows: &mut BTreeMap<String, RowSpec>,
+    order: &mut Vec<String>,
+) {
+    let executable_default = executable.default.to_string();
+    let executable_label = effective.executable.as_ref().and_then(|selection| {
+        catalog
+            .executable(&format!("{}@{}", selection.name, selection.release))
+            .ok()
+            .map(|document| document.display_name)
+    });
+    let executable_choices = executable
+        .choices
+        .iter()
+        .map(|choice| {
+            let reference = choice.to_string();
+            let label = catalog
+                .executable(&reference)
+                .map(|document| document.display_name)
+                .unwrap_or_else(|_| reference.clone());
+            row_choice(Json::String(reference), label)
+        })
+        .collect();
+    let executable_path = "executable".to_string();
+    rows.insert(
+        executable_path.clone(),
+        RowSpec {
+            path: executable_path.clone(),
+            value: SelectionValue::Value(
+                effective
+                    .text("executable")
+                    .unwrap_or(&executable_default)
+                    .to_string(),
+            ),
+            default: SelectionValue::Value(executable_default),
+            explicit: explicit_paths.contains(&executable_path),
+            metadata_label: executable_label,
+            metadata_category: None,
+            group_policy: RowGroupPolicy::Plain,
+            choices: executable_choices,
+        },
+    );
+    order.push(executable_path);
 }
 
 pub(crate) fn append_template_option_rows(

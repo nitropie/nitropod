@@ -42,35 +42,62 @@ impl TempRoot {
     }
 
     #[allow(dead_code)]
-    pub fn write_executable_catalog(&self, executables: &[(&str, &std::path::Path)]) {
-        let mut latest = String::new();
-        for (index, (name, exec)) in executables.iter().enumerate() {
-            let document = parse(&format!(
-                r#"{{
-                  "schema": "nitropod.generic.executable",
-                  "version": 1,
-                  "name": "{name}",
-                  "release": "1.0",
-                  "metadata": {{"displayName": "{name}"}},
-                  "exec": "{}"
-                }}"#,
-                exec.to_string_lossy()
-            ))
-            .expect("executable document");
-            self.write_json(
-                &format!("catalog/generic/executables/{name}-1.0.json"),
-                &document,
-            );
-            if index > 0 {
-                latest.push(',');
-            }
-            latest.push_str(&format!(r#""{name}": {{"latest": "1.0"}}"#));
-        }
-        let aliases = parse(&format!(
-            r#"{{"schema": "nitropod.aliases", "version": 1, "executables": {{{latest}}}}}"#
+    pub fn write_executable_entry(
+        &self,
+        name: &str,
+        release: &str,
+        display_name: &str,
+        exec: &std::path::Path,
+        data_dir: Option<&std::path::Path>,
+    ) {
+        let mut document = parse(&format!(
+            r#"{{
+              "schema": "nitropod.generic.executable",
+              "version": 1,
+              "name": "{name}",
+              "release": "{release}",
+              "metadata": {{"displayName": "{display_name}"}},
+              "exec": "{}"
+            }}"#,
+            exec.to_string_lossy()
         ))
-        .expect("aliases document");
-        self.write_json("catalog/generic/aliases.json", &aliases);
+        .expect("executable document");
+        if let Some(dir) = data_dir {
+            document.insert("dataDir", Json::String(dir.to_string_lossy().into_owned()));
+        }
+        self.write_json(
+            &format!("catalog/generic/executables/{name}-{release}.json"),
+            &document,
+        );
+    }
+
+    #[allow(dead_code)]
+    pub fn write_executable_aliases(&self, entries: &[(&str, &[(&str, &str)])]) {
+        let mut aliases_obj = Json::object();
+        for (name, pairs) in entries {
+            let mut map = Json::object();
+            for (alias, release) in *pairs {
+                map.insert(*alias, Json::String((*release).to_string()));
+            }
+            aliases_obj.insert(*name, map);
+        }
+        let mut document = Json::object();
+        document.insert("schema", Json::String("nitropod.aliases".to_string()));
+        document.insert("version", Json::Number(1));
+        document.insert("executables", aliases_obj);
+        self.write_json("catalog/generic/aliases.json", &document);
+    }
+
+    #[allow(dead_code)]
+    pub fn write_executable_catalog(&self, executables: &[(&str, &std::path::Path)]) {
+        for (name, exec) in executables {
+            self.write_executable_entry(name, "1.0", name, exec, None);
+        }
+        let alias_entries: Vec<(&str, &[(&str, &str)])> = executables
+            .iter()
+            .map(|(name, _)| (*name, [("latest", "1.0")].as_slice()))
+            .collect();
+        self.write_executable_aliases(&alias_entries);
     }
 
     pub fn write_json(&self, relative: &str, value: &Json) {

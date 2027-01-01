@@ -20,6 +20,6 @@ pub use model::{
     ResolvedSelection,
 };
 pub(crate) use rows::{
-    append_display_row, append_template_option_rows, enum_choices, row_choice, string_row_value,
-    RowGroupPolicy, RowSpec,
+    append_display_row, append_executable_choice_row, append_template_option_rows, enum_choices,
+    row_choice, string_row_value, RowGroupPolicy, RowSpec,
 };

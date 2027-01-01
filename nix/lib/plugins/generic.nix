@@ -115,6 +115,7 @@ in
       release,
       metadata,
       exec,
+      dataDir ? null,
       aliases ? [ "latest" ],
     }:
     let
@@ -122,6 +123,17 @@ in
       release' = requireRefComponent "mkGenericExecutable.release" release;
       metadata' = normalizeGenericExecutableMetadata "mkGenericExecutable.metadata" metadata;
       exec' = requirePathString "mkGenericExecutable.exec" exec;
+      dataDir' =
+        if dataDir == null then
+          null
+        else
+          let
+            text = requirePathString "mkGenericExecutable.dataDir" dataDir;
+          in
+          if !(lib.hasPrefix "/" text) || text == "/" || hasInfix "\\" text then
+            fail "mkGenericExecutable.dataDir must be an absolute directory other than \"/\""
+          else
+            text;
       aliases' = normalizeAliases "mkGenericExecutable.aliases" aliases;
       document = {
         schema = "nitropod.generic.executable";
@@ -130,7 +142,8 @@ in
         release = release';
         metadata = metadata';
         exec = exec';
-      };
+      }
+      // optionalAttrs (dataDir' != null) { dataDir = dataDir'; };
       aliasesTable = builtins.listToAttrs (
         map (alias: {
           name = alias;

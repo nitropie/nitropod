@@ -2,6 +2,7 @@
   "mkGenericExecutable": {
     "function": {
       "aliases": true,
+      "dataDir": true,
       "exec": false,
       "metadata": false,
       "name": false,
@@ -143,7 +144,8 @@
       "saveDir": false,
       "configDir": false,
       "cacheDir": false,
-      "gamefiles": false,
+      "iniFile": true,
+      "setFile": true,
       "display": true,
       "options": true,
       "rules": true

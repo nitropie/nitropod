@@ -10,6 +10,7 @@ pub struct ResolvedExecutable {
     pub release: String,
     pub exec: String,
     pub display_name: String,
+    pub data_dir: Option<String>,
 }
 
 pub trait CatalogView {

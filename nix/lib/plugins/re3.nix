@@ -1,14 +1,17 @@
 { helpers, standalone }:
 let
   inherit (helpers)
+    lib
     requireName
     requireRefComponent
-    requireRef
+    normalizeChoiceSet
     normalizeRules
     displayAttrs
     writeJson
     ;
+  inherit (lib) optionalAttrs;
   inherit (standalone)
+    normalizeRelativeSubdir
     normalizeSaveDir
     normalizeStandaloneOptionsWith
     ;
@@ -24,7 +27,8 @@ in
       saveDir,
       configDir,
       cacheDir,
-      gamefiles,
+      iniFile ? null,
+      setFile ? null,
       options ? { },
       rules ? [ ],
       display ? null,
@@ -33,11 +37,16 @@ in
       context = "mkRe3Template";
       id' = requireRefComponent "${context}.id" id;
       system' = requireName "${context}.system" system;
-      executable' = (requireRef "executable" "${context}.executable" executable).value;
+      executable' = normalizeChoiceSet {
+        kind = "executable";
+        context = "${context}.executable";
+        value = executable;
+      };
       saveDir' = normalizeSaveDir "${context}.saveDir" saveDir;
       configDir' = normalizeSaveDir "${context}.configDir" configDir;
       cacheDir' = normalizeSaveDir "${context}.cacheDir" cacheDir;
-      gamefiles' = normalizeSaveDir "${context}.gamefiles" gamefiles;
+      iniFile' = if iniFile == null then null else normalizeRelativeSubdir "${context}.iniFile" iniFile;
+      setFile' = if setFile == null then null else normalizeRelativeSubdir "${context}.setFile" setFile;
       options' = normalizeStandaloneOptionsWith { allowApply = true; } "${context}.options" options;
       rules' = normalizeRules "${context}.rules" rules;
       document = {
@@ -49,10 +58,11 @@ in
         saveDir = saveDir';
         configDir = configDir';
         cacheDir = cacheDir';
-        gamefiles = gamefiles';
         options = options';
         rules = rules';
       }
+      // optionalAttrs (iniFile' != null) { iniFile = iniFile'; }
+      // optionalAttrs (setFile' != null) { setFile = setFile'; }
       // displayAttrs context display;
       file = writeJson "nitropod-re3-template-${id'}.json" document;
       path = "templates/${system'}/${id'}.json";

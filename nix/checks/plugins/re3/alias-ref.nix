@@ -19,16 +19,19 @@ let
       displayName = "re3";
     };
     exec = "${launchExec}";
+    dataDir = "${pkgs.runCommand "nitropod-alias-ref-re3-gamefiles" { } ''mkdir -p "$out"''}";
   };
 
   aliasRe3Template = mkRe3Template {
     id = "alias-gta3";
     system = "alias-gta3";
-    executable = aliasRe3Exe.aliasRef "latest";
+    executable = {
+      choices = [ (aliasRe3Exe.aliasRef "latest") ];
+      default = aliasRe3Exe.aliasRef "latest";
+    };
     saveDir = "~/saves/alias-gta3";
     configDir = "~/config/alias-gta3";
     cacheDir = "~/cache/alias-gta3";
-    gamefiles = "${pkgs.runCommand "nitropod-alias-ref-re3-gamefiles" { } ''mkdir -p "$out"''}";
   };
 
   aliasRe3Preset = mkPreset aliasRe3Template {

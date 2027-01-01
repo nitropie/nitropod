@@ -2,17 +2,21 @@
 //! GTA III and GTA:VC engines.
 
 use crate::document::{
-    invalid, parse_catalog_ref, string_field, Action, CatalogRef, DisplayDecl, DocumentError,
-    PathGrammar, PathRule, Preset, Rule, SelectionValue, StdinPolicy, TemplateOption, Tool,
+    invalid, optional_string_field, parse_choice_set, string_field, Action, ChoiceSet, DisplayDecl,
+    DocumentError, PathGrammar, PathRule, Preset, RefKind, Rule, SelectionValue, StdinPolicy,
+    TemplateOption, Tool,
 };
 use crate::game::{content_directory_basename, load_game_manifest, GameManifest};
 use crate::json::Json;
-use crate::plugin::analysis::{analyze_standalone_template, AnalysisError};
+use crate::plugin::analysis::{analyze_executable_choice, analyze_template_options, AnalysisError};
 use crate::plugin::{
-    append_template_option_rows, CatalogView, EffectiveConfig, Handler, HandlerError, LaunchLink,
-    LaunchPlan, Problem, ResolvedSelection, RowSpec,
+    append_executable_choice_row, append_template_option_rows, CatalogView, EffectiveConfig,
+    Handler, HandlerError, LaunchLink, LaunchPlan, Problem, ResolvedSelection, RowSpec,
 };
-use crate::standalone::{parse_standalone_template, validate_save_dir, validate_wrap_with_rules};
+use crate::standalone::{
+    parse_standalone_template, validate_relative_subdir, validate_save_dir,
+    validate_wrap_with_rules,
+};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -21,6 +25,8 @@ use std::path::{Path, PathBuf};
 pub const RE3_TEMPLATE_SCHEMA_ID: &str = "nitropod.re3.template";
 pub const RE3_TEMPLATE_SCHEMA: &str =
     include_str!("../../../schemas/plugins/re3/template.schema.json");
+pub const DEFAULT_RE3_INI_FILE: &str = "re3.ini";
+pub const DEFAULT_RE3_SET_FILE: &str = "gta3.set";
 
 /// The engine reads the save-game folder, its settings files and the converted
 /// texture archive from these absolute paths instead of its working
@@ -39,20 +45,52 @@ const ENV_HEIGHT: &str = "RE3_HEIGHT";
 pub struct Re3Template {
     pub id: String,
     pub system: String,
-    pub executable: CatalogRef,
+    pub executable: ChoiceSet,
     pub save_dir: String,
     pub config_dir: String,
     pub cache_dir: String,
-    pub gamefiles: String,
+    pub ini_file: String,
+    pub set_file: String,
     pub options: BTreeMap<String, TemplateOption>,
     pub rules: Vec<Rule>,
     pub display: Option<DisplayDecl>,
 }
 
-pub(crate) const PATH_RULES: [PathRule; 1] = [PathRule {
-    head: "options",
-    params: &["name"],
-}];
+pub(crate) const PATH_RULES: [PathRule; 2] = [
+    PathRule {
+        head: "executable",
+        params: &[],
+    },
+    PathRule {
+        head: "options",
+        params: &["name"],
+    },
+];
+
+pub(crate) const SELECTION_REFS: [(&str, RefKind); 1] = [("executable", RefKind::Executable)];
+
+pub(crate) fn validate_template(
+    template: &Re3Template,
+    view: &dyn CatalogView,
+    location: &str,
+) -> Result<(), DocumentError> {
+    for reference in template
+        .executable
+        .choices
+        .iter()
+        .chain(std::iter::once(&template.executable.default))
+    {
+        let resolved = view.executable(&reference.to_string())?;
+        if resolved.data_dir.is_none() {
+            return Err(invalid(
+                location,
+                RE3_TEMPLATE_SCHEMA_ID,
+                format!("re3 executable \"{}\" must declare dataDir", reference),
+            ));
+        }
+    }
+    Ok(())
+}
 
 pub(crate) fn analyze_template(
     view: &dyn CatalogView,
@@ -63,25 +101,41 @@ pub(crate) fn analyze_template(
     selectable: &mut BTreeSet<String>,
     problems: &mut Vec<Problem>,
 ) -> Result<ResolvedSelection, AnalysisError> {
-    analyze_standalone_template(
+    let executable = analyze_executable_choice(
         view,
+        &template.executable,
+        preset,
+        values,
+        selectable,
+        problems,
+    )?;
+    analyze_template_options(
         grammar,
         preset,
-        &template.executable,
         &template.options,
         values,
         selectable,
         problems,
-    )
+    );
+    Ok(executable)
 }
 
 pub(crate) fn options_for_template(
+    catalog: &dyn CatalogView,
     template: &Re3Template,
     effective: &EffectiveConfig,
     explicit_paths: &BTreeSet<String>,
     rows: &mut BTreeMap<String, RowSpec>,
     order: &mut Vec<String>,
 ) {
+    append_executable_choice_row(
+        catalog,
+        &template.executable,
+        effective,
+        explicit_paths,
+        rows,
+        order,
+    );
     append_template_option_rows(&template.options, effective, explicit_paths, rows, order);
 }
 
@@ -94,8 +148,11 @@ impl Re3Template {
         let schema_id = RE3_TEMPLATE_SCHEMA_ID;
         let header =
             parse_standalone_template(value, schema_id, RE3_TEMPLATE_SCHEMA, location, grammar)?;
-        let exe_text = string_field(header.object, "executable", schema_id, location)?;
-        let executable = parse_catalog_ref(exe_text, schema_id, location)?;
+        let executable_value = header
+            .object
+            .get("executable")
+            .ok_or_else(|| invalid(location, schema_id, "missing field \"executable\""))?;
+        let executable = parse_choice_set(executable_value, schema_id, location)?;
         let save_dir = string_field(header.object, "saveDir", schema_id, location)?.to_string();
         validate_save_dir(&save_dir, "saveDir")
             .map_err(|message| invalid(location, schema_id, message))?;
@@ -105,14 +162,14 @@ impl Re3Template {
         let cache_dir = string_field(header.object, "cacheDir", schema_id, location)?.to_string();
         validate_save_dir(&cache_dir, "cacheDir")
             .map_err(|message| invalid(location, schema_id, message))?;
-        let gamefiles = string_field(header.object, "gamefiles", schema_id, location)?.to_string();
-        if !gamefiles.starts_with('/') || gamefiles == "/" {
-            return Err(invalid(
-                location,
-                schema_id,
-                "field \"gamefiles\" must be an absolute directory other than \"/\"",
-            ));
-        }
+        let ini_file = optional_string_field(header.object, "iniFile", schema_id, location)?
+            .unwrap_or_else(|| DEFAULT_RE3_INI_FILE.to_string());
+        validate_relative_subdir(&ini_file, "iniFile")
+            .map_err(|message| invalid(location, schema_id, message))?;
+        let set_file = optional_string_field(header.object, "setFile", schema_id, location)?
+            .unwrap_or_else(|| DEFAULT_RE3_SET_FILE.to_string());
+        validate_relative_subdir(&set_file, "setFile")
+            .map_err(|message| invalid(location, schema_id, message))?;
         validate_wrap_with_rules(&header.options, &header.rules, location, schema_id)?;
         Ok(Re3Template {
             id: header.id,
@@ -121,7 +178,8 @@ impl Re3Template {
             save_dir,
             config_dir,
             cache_dir,
-            gamefiles,
+            ini_file,
+            set_file,
             options: header.options,
             rules: header.rules,
             display: header.display,
@@ -177,6 +235,12 @@ fn compose_re3(
                 executable_selection.reference, error
             ))
         })?;
+    let gamefiles = executable.data_dir.as_deref().ok_or_else(|| {
+        HandlerError::config(format!(
+            "re3 executable \"{}\" has no dataDir",
+            executable_selection.reference
+        ))
+    })?;
     let mut program = executable.exec.clone();
     let mut prefix_args = Vec::new();
     for (name, option) in &template.options {
@@ -234,11 +298,17 @@ fn compose_re3(
     );
     env.insert(
         ENV_INI.to_string(),
-        config_dir.join("re3.ini").to_string_lossy().into_owned(),
+        config_dir
+            .join(&template.ini_file)
+            .to_string_lossy()
+            .into_owned(),
     );
     env.insert(
         ENV_SET.to_string(),
-        config_dir.join("gta3.set").to_string_lossy().into_owned(),
+        config_dir
+            .join(&template.set_file)
+            .to_string_lossy()
+            .into_owned(),
     );
     env.insert(
         ENV_TXD_IMG.to_string(),
@@ -256,7 +326,7 @@ fn compose_re3(
         env.insert(ENV_WIDTH.to_string(), resolved.mode.width.to_string());
         env.insert(ENV_HEIGHT.to_string(), resolved.mode.height.to_string());
     }
-    let links = farm_links(&template.gamefiles, &game.content)?;
+    let links = farm_links(gamefiles, &game.content)?;
     Ok(LaunchPlan {
         program,
         args: Vec::new(),

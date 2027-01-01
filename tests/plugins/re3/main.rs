@@ -62,8 +62,6 @@ fn setup_re3_root(scratch: &TempRoot, options: Json) -> (PathBuf, PathBuf, PathB
     let exe = scratch.path().join("bin/re3");
     write_stub(&exe, STUB);
 
-    scratch.write_executable_catalog(&[("re3", &exe)]);
-
     let payload = scratch.path().join("payload");
     fs::create_dir_all(&payload).expect("create payload dir");
     fs::write(payload.join("gamecontrollerdb.txt"), b"payload-db").expect("write payload db");
@@ -72,22 +70,26 @@ fn setup_re3_root(scratch: &TempRoot, options: Json) -> (PathBuf, PathBuf, PathB
     fs::create_dir_all(payload.join("TEXT")).expect("create payload text");
     fs::write(payload.join("TEXT/american.gxt"), b"payload-gxt").expect("write payload gxt");
 
-    let mut template = parse(&format!(
-        r#"{{
+    scratch.write_executable_entry("re3", "1.0", "re3", &exe, Some(&payload));
+    scratch.write_executable_aliases(&[("re3", &[("latest", "1.0")])]);
+
+    let mut template = parse(
+        r#"{
           "schema": "nitropod.re3.template",
           "version": 1,
           "id": "gta3-re3",
           "system": "gta3",
-          "executable": "re3@1.0",
+          "executable": {
+            "choices": ["re3@1.0"],
+            "default": "re3@1.0"
+          },
           "saveDir": "~/saves/gta3/re3",
           "configDir": "~/config/gta3/re3",
           "cacheDir": "~/cache/gta3/re3",
-          "gamefiles": "{}",
-          "options": {{}},
+          "options": {},
           "rules": []
-        }}"#,
-        payload.to_string_lossy()
-    ))
+        }"#,
+    )
     .expect("template json");
     template.insert("options", options.clone());
     if options.get("gamemode").is_some() {
@@ -223,11 +225,13 @@ fn re3_schema_and_parser_validate_positive_and_negative_cases() {
           "version": 1,
           "id": "gta3-re3",
           "system": "gta3",
-          "executable": "re3@1.0",
+          "executable": {
+            "choices": ["re3@1.0"],
+            "default": "re3@1.0"
+          },
           "saveDir": "~/saves/gta3/re3",
           "configDir": "~/config/gta3/re3",
           "cacheDir": "~/cache/gta3/re3",
-          "gamefiles": "/opt/re3-gamefiles",
           "options": {},
           "rules": []
         }"#,
@@ -238,28 +242,66 @@ fn re3_schema_and_parser_validate_positive_and_negative_cases() {
     assert_eq!(parsed.save_dir, "~/saves/gta3/re3");
     assert_eq!(parsed.config_dir, "~/config/gta3/re3");
     assert_eq!(parsed.cache_dir, "~/cache/gta3/re3");
-    assert_eq!(parsed.gamefiles, "/opt/re3-gamefiles");
+    assert_eq!(parsed.ini_file, "re3.ini");
+    assert_eq!(parsed.set_file, "gta3.set");
+
+    let valid_revc = parse(
+        r#"{
+          "schema": "nitropod.re3.template",
+          "version": 1,
+          "id": "gtavc-revc",
+          "system": "gtavc",
+          "executable": {
+            "choices": ["revc@1.0", "revc@2.0"],
+            "default": "revc@1.0"
+          },
+          "saveDir": "~/saves/gtavc/revc",
+          "configDir": "~/config/gtavc/revc",
+          "cacheDir": "~/cache/gtavc/revc",
+          "iniFile": "reVC.ini",
+          "setFile": "gta_vc.set",
+          "options": {},
+          "rules": []
+        }"#,
+    )
+    .expect("valid revc json");
+    schema::validate_schema(RE3_TEMPLATE_SCHEMA_ID, &valid_revc).expect("valid revc schema");
+    let parsed_revc = Re3Template::from_json(&valid_revc).expect("parse valid revc");
+    assert_eq!(parsed_revc.ini_file, "reVC.ini");
+    assert_eq!(parsed_revc.set_file, "gta_vc.set");
 
     let invalid_cases = [
         (
             "relative_save_dir",
-            r#"{"schema":"nitropod.re3.template","version":1,"id":"g","system":"gta3","executable":"re3@1.0","saveDir":"saves/gta3","configDir":"~/config","cacheDir":"~/cache","gamefiles":"/payload","options":{},"rules":[]}"#,
+            r#"{"schema":"nitropod.re3.template","version":1,"id":"g","system":"gta3","executable":{"choices":["re3@1.0"],"default":"re3@1.0"},"saveDir":"saves/gta3","configDir":"~/config","cacheDir":"~/cache","options":{},"rules":[]}"#,
         ),
         (
             "traversal_config_dir",
-            r#"{"schema":"nitropod.re3.template","version":1,"id":"g","system":"gta3","executable":"re3@1.0","saveDir":"~/saves","configDir":"~/config/../evil","cacheDir":"~/cache","gamefiles":"/payload","options":{},"rules":[]}"#,
+            r#"{"schema":"nitropod.re3.template","version":1,"id":"g","system":"gta3","executable":{"choices":["re3@1.0"],"default":"re3@1.0"},"saveDir":"~/saves","configDir":"~/config/../evil","cacheDir":"~/cache","options":{},"rules":[]}"#,
         ),
         (
-            "relative_gamefiles",
-            r#"{"schema":"nitropod.re3.template","version":1,"id":"g","system":"gta3","executable":"re3@1.0","saveDir":"~/saves","configDir":"~/config","cacheDir":"~/cache","gamefiles":"payload","options":{},"rules":[]}"#,
+            "string_executable",
+            r#"{"schema":"nitropod.re3.template","version":1,"id":"g","system":"gta3","executable":"re3@1.0","saveDir":"~/saves","configDir":"~/config","cacheDir":"~/cache","options":{},"rules":[]}"#,
+        ),
+        (
+            "default_not_in_choices",
+            r#"{"schema":"nitropod.re3.template","version":1,"id":"g","system":"gta3","executable":{"choices":["re3@1.0"],"default":"re3@2.0"},"saveDir":"~/saves","configDir":"~/config","cacheDir":"~/cache","options":{},"rules":[]}"#,
+        ),
+        (
+            "ini_file_with_slash",
+            r#"{"schema":"nitropod.re3.template","version":1,"id":"g","system":"gta3","executable":{"choices":["re3@1.0"],"default":"re3@1.0"},"saveDir":"~/saves","configDir":"~/config","cacheDir":"~/cache","iniFile":"sub/re3.ini","options":{},"rules":[]}"#,
+        ),
+        (
+            "set_file_parent_traversal",
+            r#"{"schema":"nitropod.re3.template","version":1,"id":"g","system":"gta3","executable":{"choices":["re3@1.0"],"default":"re3@1.0"},"saveDir":"~/saves","configDir":"~/config","cacheDir":"~/cache","setFile":"..","options":{},"rules":[]}"#,
         ),
         (
             "missing_cache_dir",
-            r#"{"schema":"nitropod.re3.template","version":1,"id":"g","system":"gta3","executable":"re3@1.0","saveDir":"~/saves","configDir":"~/config","gamefiles":"/payload","options":{},"rules":[]}"#,
+            r#"{"schema":"nitropod.re3.template","version":1,"id":"g","system":"gta3","executable":{"choices":["re3@1.0"],"default":"re3@1.0"},"saveDir":"~/saves","configDir":"~/config","options":{},"rules":[]}"#,
         ),
         (
             "unknown_field",
-            r#"{"schema":"nitropod.re3.template","version":1,"id":"g","system":"gta3","executable":"re3@1.0","saveDir":"~/saves","configDir":"~/config","cacheDir":"~/cache","gamefiles":"/payload","extra":true,"options":{},"rules":[]}"#,
+            r#"{"schema":"nitropod.re3.template","version":1,"id":"g","system":"gta3","executable":{"choices":["re3@1.0"],"default":"re3@1.0"},"saveDir":"~/saves","configDir":"~/config","cacheDir":"~/cache","extra":true,"options":{},"rules":[]}"#,
         ),
     ];
     for (label, text) in invalid_cases {
@@ -495,7 +537,123 @@ fn re3_passes_the_resolved_display_as_size_env_and_nothing_without_it() {
 }
 
 #[test]
-fn re3_rejects_missing_gamefiles_and_missing_executable() {
+fn re3_selects_alternate_executable_version_and_its_data_dir_and_custom_config_files() {
+    let scratch = TempRoot::from_fixture("re3-versions");
+    let (fake_home, runtime, manifest, _payload_v1) =
+        setup_re3_root(&scratch, parse("{}").expect("empty options"));
+
+    let exe_v2 = scratch.path().join("bin/re3-v2");
+    write_stub(
+        &exe_v2,
+        r#"#!/bin/sh
+{
+  printf 'VERSION=2.0\n'
+  printf 'INI=%s\n' "$RE3_INI"
+  printf 'SET=%s\n' "$RE3_SET"
+  printf 'PAYLOAD_DB=%s\n' "$(cat gamecontrollerdb.txt 2>/dev/null)"
+} > "$STUB_RECORD"
+exit 0
+"#,
+    );
+    let payload_v2 = scratch.path().join("payload-v2");
+    fs::create_dir_all(&payload_v2).expect("create payload v2");
+    fs::write(payload_v2.join("gamecontrollerdb.txt"), b"payload-db-v2")
+        .expect("write payload v2 db");
+
+    scratch.write_executable_entry("re3", "2.0", "re3 custom", &exe_v2, Some(&payload_v2));
+    scratch.mutate("templates/gta3/gta3-re3.json", |doc| {
+        doc.insert(
+            "executable",
+            parse(r#"{"choices": ["re3@latest", "re3@1.0", "re3@2.0"], "default": "re3@latest"}"#)
+                .expect("choice set"),
+        );
+        doc.insert("iniFile", Json::String("reVC.ini".to_string()));
+        doc.insert("setFile", Json::String("gta_vc.set".to_string()));
+    });
+
+    let opts_out = run_cli(
+        &scratch,
+        &fake_home,
+        &runtime,
+        &["options", "--system", "gta3"],
+        None,
+    );
+    assert_eq!(
+        opts_out.status.code(),
+        Some(0),
+        "options stderr: {}",
+        String::from_utf8_lossy(&opts_out.stderr)
+    );
+    let opts_doc = parse(&String::from_utf8(opts_out.stdout).expect("utf8")).expect("options json");
+    let rows = opts_doc
+        .get("rows")
+        .and_then(Json::as_array)
+        .expect("rows array");
+    let exe_row = rows
+        .iter()
+        .find(|row| row.get("path").and_then(Json::as_str) == Some("executable"))
+        .expect("executable row");
+    let choices: Vec<&str> = exe_row
+        .get("choices")
+        .and_then(Json::as_array)
+        .expect("choices")
+        .iter()
+        .filter_map(|choice| choice.get("value").and_then(Json::as_str))
+        .collect();
+    assert_eq!(choices, vec!["re3@latest", "re3@1.0", "re3@2.0"]);
+
+    let v2_preset = scratch.path().join("v2-preset.json");
+    fs::write(
+        &v2_preset,
+        r#"{
+          "schema": "nitropod.preset",
+          "version": 1,
+          "uuid": "0f1e2d3c-4b5a-5c6d-8e7f-0000000000a7",
+          "name": "re3 v2",
+          "origin": "device",
+          "template": "gta3-re3",
+          "selection": {"executable": "re3@2.0"}
+        }"#,
+    )
+    .expect("write v2 preset");
+
+    let record = scratch.path().join("record-v2");
+    let out = run_cli(
+        &scratch,
+        &fake_home,
+        &runtime,
+        &[
+            "run",
+            "--system",
+            "gta3",
+            "--config",
+            &v2_preset.to_string_lossy(),
+            "--",
+            &manifest.to_string_lossy(),
+        ],
+        Some(&record),
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let home = fake_home.to_string_lossy().into_owned();
+    assert_eq!(record_value(&record, "VERSION"), "2.0");
+    assert_eq!(record_value(&record, "PAYLOAD_DB"), "payload-db-v2");
+    assert_eq!(
+        record_value(&record, "INI"),
+        format!("{home}/config/gta3/re3/{GAME_DIR}/reVC.ini")
+    );
+    assert_eq!(
+        record_value(&record, "SET"),
+        format!("{home}/config/gta3/re3/{GAME_DIR}/gta_vc.set")
+    );
+}
+
+#[test]
+fn re3_rejects_missing_gamefiles_missing_data_dir_and_missing_executable() {
     let scratch = TempRoot::from_fixture("re3-neg");
     let (fake_home, runtime, manifest, _payload) =
         setup_re3_root(&scratch, parse("{}").expect("empty options"));
@@ -504,18 +662,13 @@ fn re3_rejects_missing_gamefiles_and_missing_executable() {
         .join(format!("presets/gta3/{PRESET_ID}.json"));
 
     let record = scratch.path().join("record-missing-payload");
-    scratch.mutate("templates/gta3/gta3-re3.json", |doc| {
-        doc.insert(
-            "gamefiles",
-            Json::String(
-                scratch
-                    .path()
-                    .join("missing-payload")
-                    .to_string_lossy()
-                    .into_owned(),
-            ),
-        );
-    });
+    scratch.write_executable_entry(
+        "re3",
+        "1.0",
+        "re3",
+        &scratch.path().join("bin/re3"),
+        Some(&scratch.path().join("missing-payload")),
+    );
     let out = run_cli(
         &scratch,
         &fake_home,
@@ -534,11 +687,39 @@ fn re3_rejects_missing_gamefiles_and_missing_executable() {
     assert_config_error_exit_78(out, "missing gamefiles");
     assert!(!record.exists(), "stub must not run for missing gamefiles");
 
+    let no_data_dir = TempRoot::from_fixture("re3-no-data-dir");
+    let (nd_home, nd_runtime, _nd_manifest, _nd_payload) =
+        setup_re3_root(&no_data_dir, parse("{}").expect("empty options"));
+    no_data_dir.write_executable_entry(
+        "re3",
+        "1.0",
+        "re3",
+        &no_data_dir.path().join("bin/re3"),
+        None,
+    );
+    let nd_out = run_cli(
+        &no_data_dir,
+        &nd_home,
+        &nd_runtime,
+        &["presets", "--system", "gta3"],
+        None,
+    );
+    assert_eq!(nd_out.status.code(), Some(78));
+    let nd_err = parse(&String::from_utf8(nd_out.stderr).expect("utf8")).expect("err json");
+    assert_eq!(
+        nd_err.get("code").and_then(Json::as_str),
+        Some("invalid_document")
+    );
+
     let missing_exe = TempRoot::from_fixture("re3-missing-exe");
     let (m_home, m_runtime, _m_manifest, _m_payload) =
         setup_re3_root(&missing_exe, parse("{}").expect("empty options"));
     missing_exe.mutate("templates/gta3/gta3-re3.json", |doc| {
-        doc.insert("executable", Json::String("nonexistent@1.0".to_string()));
+        doc.insert(
+            "executable",
+            parse(r#"{"choices": ["nonexistent@1.0"], "default": "nonexistent@1.0"}"#)
+                .expect("choice set"),
+        );
     });
     let m_out = run_cli(
         &missing_exe,

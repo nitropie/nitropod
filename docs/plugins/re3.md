@@ -5,25 +5,31 @@ The re3 plugin launches a standalone re3 or reVC port. Its schema is
 
 ## Template
 
-`nitropod.re3.template` has a system, one `executable` reference, a
-`saveDir`, `configDir` and `cacheDir` that must start with `~/`, a
-`gamefiles` payload directory (an absolute path other than `/`), enum
-`options` and rules. Every `wrapWith` action needs an unconditional
-requires-tool rule for the same option value and tool.
+`nitropod.re3.template` has a system, an `executable` choice set (`choices` and
+`default`), a `saveDir`, `configDir` and `cacheDir` that must start with `~/` or
+`/`, optional `iniFile` (default `re3.ini`) and `setFile` (default `gta3.set`)
+file names, enum `options` and rules. Every `wrapWith` action needs an
+unconditional requires-tool rule for the same option value and tool.
+
+Each executable catalog entry referenced by an re3 template must declare
+`dataDir` (an absolute directory path other than `/`) pointing to its bundled
+gamefiles payload. Selecting another installed executable release switches both
+the engine binary and its matching `dataDir`.
 
 ## Launch
 
-The content is the game's data directory, holding `gta3.exe`, `models` and
-`data`, exactly like the content directories of quake. The handler runs the
-engine in the launch directory with the content directory and the gamefiles
-payload merged into it. Names are compared case-insensitively, like the
-engine resolves them: a payload file hides the game file of the same name,
-and directories of the same name combine under the payload's spelling. Per
-game entry, named after the content directory, the engine
-receives:
+The content is the game's data directory, holding the game executable, `models`
+and `data`, exactly like the content directories of quake. The handler runs the
+engine in the launch directory with the content directory and the selected
+executable's `dataDir` payload merged into it. Names are compared
+case-insensitively, like the engine resolves them: a payload file hides the game
+file of the same name, and directories of the same name combine under the
+payload's spelling. Per game entry, named after the content directory, the
+engine receives:
 
 - `RE3_USERFILES` — save games only, under `saveDir`
-- `RE3_INI`, `RE3_SET` — engine settings, under `configDir`
+- `RE3_INI`, `RE3_SET` — engine settings (`iniFile` and `setFile`), under
+  `configDir`
 - `RE3_TXD_IMG`, `RE3_TXD_DIR`, `RE3_CAPS_DAT` — the converted texture
   archive, its directory file and the video card caps, under `cacheDir`.
   The engine writes the directory file to `RE3_TXD_DIR` but reads it from

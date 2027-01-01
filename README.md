@@ -92,6 +92,7 @@ launch behaviour are described in its own page:
   tool wrapping.
 - [ioquake3](docs/plugins/ioquake3.md): standalone Quake III Arena.
 - [Yamagi Quake II](docs/plugins/yquake2.md): standalone Quake II.
+- [re3](docs/plugins/re3.md): standalone GTA III and Vice City.
 
 ## Development
 

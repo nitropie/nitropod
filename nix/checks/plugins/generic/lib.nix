@@ -234,6 +234,46 @@ let
     };
   };
 
+  dataDirAssertion =
+    let
+      withDataDir = mkGenericExecutable {
+        name = "mupen64plus";
+        release = "2.6.0";
+        metadata = {
+          displayName = "Mupen64Plus (standalone)";
+        };
+        exec = "${executableExec}";
+        dataDir = "/opt/mupen64plus-data";
+      };
+      emitsOk = withDataDir.document.dataDir == "/opt/mupen64plus-data";
+      absentOk = !(executable.document ? dataDir);
+      invalidOk =
+        pkgs.lib.all
+          (
+            bad:
+            placementRejects
+              (mkGenericExecutable {
+                name = "mupen64plus";
+                release = "2.6.0";
+                metadata = {
+                  displayName = "Mupen64Plus (standalone)";
+                };
+                exec = "${executableExec}";
+                dataDir = bad;
+              }).document
+          )
+          [
+            "relative/dir"
+            "/"
+            "/bad\\dir"
+            ""
+          ];
+    in
+    if emitsOk && absentOk && invalidOk then
+      true
+    else
+      throw "nitropod-lib-check: generic executable dataDir assertions failed: emits=${builtins.toString emitsOk} absent=${builtins.toString absentOk} invalid=${builtins.toString invalidOk}";
+
   genericPreset = mkPreset genericTemplate {
     name = "test-generic";
     aliases = [ ];
@@ -252,7 +292,10 @@ in
   presentations = [ presentationGeneric ];
   presets = [ genericPreset ];
   systemDefault = null;
-  assertions = [ displayAssertion ];
+  assertions = [
+    displayAssertion
+    dataDirAssertion
+  ];
   expectedFailures = [ ];
   shellChecks = ''
     display_rows="$(${nitropod}/bin/nitropod --root ${displayRoot} options --system test)"

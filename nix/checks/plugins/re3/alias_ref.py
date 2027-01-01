@@ -13,8 +13,8 @@ def check_templates(ctx):
     )
     require_equal(
         re3_template["executable"],
-        "re3@latest",
-        "alias re3 executable ref",
+        {"choices": ["re3@latest"], "default": "re3@latest"},
+        "alias re3 executable choice set",
     )
 
 
@@ -33,7 +33,17 @@ def run(ctx, presets_by_system):
         "options alias-gta3",
     )
     require_equal(standalone_options.get("template"), "alias-gta3", "options template alias-gta3")
-    require_equal(standalone_options.get("rows"), [], "options rows alias-gta3")
+    rows = standalone_options.get("rows")
+    require_equal(
+        [row.get("path") for row in rows],
+        ["executable"],
+        "options rows alias-gta3",
+    )
+    require_equal(
+        rows[0].get("default"),
+        "re3@latest",
+        "options executable default alias-gta3",
+    )
 
     re3_content = workspace / "alias-gta3" / "My Game" / "gta3.exe"
     re3_content.parent.mkdir(parents=True)

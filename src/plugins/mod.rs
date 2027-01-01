@@ -94,7 +94,8 @@ impl Plugin {
         match self {
             Plugin::Retroarch => &retroarch::SELECTION_REFS,
             Plugin::Generic => &generic::SELECTION_REFS,
-            Plugin::Ioquake3 | Plugin::Yquake2 | Plugin::Re3 => &[],
+            Plugin::Re3 => &re3::SELECTION_REFS,
+            Plugin::Ioquake3 | Plugin::Yquake2 => &[],
         }
     }
 }
@@ -183,7 +184,12 @@ impl StandaloneTemplate {
         match self {
             StandaloneTemplate::Yquake2(template) => template.executables.values().collect(),
             StandaloneTemplate::Ioquake3(template) => vec![&template.executable],
-            StandaloneTemplate::Re3(template) => vec![&template.executable],
+            StandaloneTemplate::Re3(template) => template
+                .executable
+                .choices
+                .iter()
+                .chain(std::iter::once(&template.executable.default))
+                .collect(),
         }
     }
 }
@@ -378,6 +384,9 @@ pub(crate) fn validate_stores(
                 &location,
             )?;
         }
+        if let StandaloneTemplate::Re3(re3_template) = template {
+            re3::validate_template(re3_template, view, &location)?;
+        }
     }
     Ok(())
 }
@@ -497,6 +506,7 @@ pub(crate) fn resolve_executable(
         release: document.release.clone(),
         exec: document.exec.clone(),
         display_name: document.metadata.display_name.clone(),
+        data_dir: document.data_dir.clone(),
     })
 }
 
@@ -581,7 +591,7 @@ pub(crate) fn options_rows(
             ioquake3::options_for_template(template, effective, explicit_paths, rows, order)
         }
         TemplateRef::Re3(template) => {
-            re3::options_for_template(template, effective, explicit_paths, rows, order)
+            re3::options_for_template(root, template, effective, explicit_paths, rows, order)
         }
     }
     if let Some(decl) = template.display() {
@@ -612,7 +622,7 @@ pub(crate) fn template_label(root: &Root, template_id: &str) -> String {
             executable_label(&template.executable).unwrap_or_else(|_| fallback())
         }
         Some(TemplateRef::Re3(template)) => {
-            executable_label(&template.executable).unwrap_or_else(|_| fallback())
+            executable_label(&template.executable.default).unwrap_or_else(|_| fallback())
         }
         None => fallback(),
     }

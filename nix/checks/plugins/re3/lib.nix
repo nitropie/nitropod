@@ -6,6 +6,7 @@
 }:
 let
   inherit (nitropodLib)
+    mkTool
     mkGenericExecutable
     mkRe3Template
     mkPreset
@@ -15,6 +16,7 @@ let
     ;
 
   executableExec = pkgs.writeText "nitropod-lib-check-re3" "#!/bin/sh\nexit 99\n";
+  re3Gamefiles = "${pkgs.runCommand "nitropod-lib-check-re3-gamefiles" { } ''mkdir -p "$out"''}";
 
   re3Exe = mkGenericExecutable {
     name = "re3";
@@ -23,25 +25,25 @@ let
       displayName = "re3";
     };
     exec = "${executableExec}";
+    dataDir = re3Gamefiles;
   };
 
-  gamemodeTool = mkGenericExecutable {
+  gamemodeTool = mkTool {
     name = "gamemode";
     release = "1.8.2";
-    metadata = {
-      displayName = "gamemode";
-    };
     exec = "${executableExec}";
   };
 
   templateArgs = {
     id = "gta3-re3";
     system = "gta3";
-    executable = re3Exe.ref;
+    executable = {
+      choices = [ re3Exe.ref ];
+      default = re3Exe.ref;
+    };
     saveDir = "~/saves/gta3/re3";
     configDir = "~/config/gta3/re3";
     cacheDir = "~/cache/gta3/re3";
-    gamefiles = "${pkgs.runCommand "nitropod-lib-check-re3-gamefiles" { } ''mkdir -p "$out"''}";
     options = {
       gamemode = {
         type = {
@@ -64,9 +66,31 @@ let
         };
       };
     };
+    rules = [
+      {
+        id = "gamemode_required";
+        "if" = {
+          path = "options.gamemode";
+          equals = "on";
+        };
+        requires = {
+          tool = gamemodeTool.ref;
+        };
+      }
+    ];
   };
 
   re3Template = mkRe3Template templateArgs;
+
+  revcTemplate = mkRe3Template (
+    templateArgs
+    // {
+      id = "gtavc-revc";
+      system = "gtavc";
+      iniFile = "reVC.ini";
+      setFile = "gta_vc.set";
+    }
+  );
 
   displaySection = {
     accept = "any";
@@ -93,7 +117,10 @@ let
   };
 
   displayRoot = mkRoot {
-    catalog = [ re3Exe ];
+    catalog = [
+      gamemodeTool
+      re3Exe
+    ];
     templates = [ displayTemplate ];
     presets = [ displayPreset ];
     presentations = [
@@ -198,7 +225,12 @@ let
   };
 
   re3Presentation = mkPresentation re3Template {
-    rows = [ ];
+    rows = [
+      {
+        path = "executable";
+        label = "Emulator";
+      }
+    ];
     errors = { };
   };
 
@@ -206,9 +238,18 @@ let
     let
       validOk =
         re3Template.document.schema == "nitropod.re3.template"
+        &&
+          re3Template.document.executable == {
+            choices = [ "re3@1.0" ];
+            default = "re3@1.0";
+          }
         && re3Template.document.saveDir == "~/saves/gta3/re3"
         && re3Template.document.configDir == "~/config/gta3/re3"
         && re3Template.document.cacheDir == "~/cache/gta3/re3"
+        && !(re3Template.document ? iniFile)
+        && !(re3Template.document ? setFile)
+        && revcTemplate.document.iniFile == "reVC.ini"
+        && revcTemplate.document.setFile == "gta_vc.set"
         &&
           re3Template.document.options.gamemode.apply.on == [
             {
@@ -222,29 +263,35 @@ let
         {
           id = "gta3";
           system = "gta3";
-          executable = re3Exe.ref;
+          executable = {
+            choices = [ re3Exe.ref ];
+            default = re3Exe.ref;
+          };
           saveDir = "relative/saves";
           configDir = "~/config/gta3/re3";
           cacheDir = "~/cache/gta3/re3";
-          gamefiles = "/gamefiles";
         }
         {
           id = "gta3";
           system = "gta3";
-          executable = re3Exe.ref;
+          executable = {
+            choices = [ re3Exe.ref ];
+            default = re3Exe.ref;
+          };
           saveDir = "~/saves";
           configDir = "~/config/../evil";
           cacheDir = "~/cache/gta3/re3";
-          gamefiles = "/gamefiles";
         }
         {
           id = "gta3";
           system = "gta3";
-          executable = re3Exe.ref;
+          executable = {
+            choices = [ re3Exe.ref ];
+            default = re3Exe.ref;
+          };
           saveDir = "~/saves";
           configDir = "~/config";
           cacheDir = "~/cache/../evil";
-          gamefiles = "/gamefiles";
         }
         {
           id = "gta3";
@@ -253,7 +300,30 @@ let
           saveDir = "~/saves";
           configDir = "~/config";
           cacheDir = "~/cache";
-          gamefiles = "relative/gamefiles";
+        }
+        {
+          id = "gta3";
+          system = "gta3";
+          executable = {
+            choices = [ re3Exe.ref ];
+            default = re3Exe.ref;
+          };
+          saveDir = "~/saves";
+          configDir = "~/config";
+          cacheDir = "~/cache";
+          iniFile = "sub/re3.ini";
+        }
+        {
+          id = "gta3";
+          system = "gta3";
+          executable = {
+            choices = [ re3Exe.ref ];
+            default = re3Exe.ref;
+          };
+          saveDir = "~/saves";
+          configDir = "~/config";
+          cacheDir = "~/cache";
+          setFile = "..";
         }
       ];
       invalidOk = pkgs.lib.all (args: placementRejects (mkRe3Template args).document) invalidCases;
@@ -264,7 +334,10 @@ let
       throw "nitropod-lib-check: re3 assertions failed: valid=${builtins.toString validOk} invalid=${builtins.toString invalidOk}";
 
   standaloneRoot = mkRoot {
-    catalog = [ re3Exe ];
+    catalog = [
+      gamemodeTool
+      re3Exe
+    ];
     templates = [ re3Template ];
     presets = [ re3Preset ];
     presentations = [ re3Presentation ];
@@ -297,6 +370,13 @@ in
       *'"path": "display"'*) ;;
       *)
         echo "no display row: $display_rows" >&2
+        exit 1
+        ;;
+    esac
+    case "$display_rows" in
+      *'"path": "executable"'*) ;;
+      *)
+        echo "no executable row: $display_rows" >&2
         exit 1
         ;;
     esac

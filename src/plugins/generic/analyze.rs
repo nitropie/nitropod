@@ -2,10 +2,7 @@
 
 use super::GenericTemplate;
 use crate::document::{PathGrammar, Preset, SelectionValue};
-use crate::plugin::analysis::{
-    analyze_template_options, process_catalog_choice, resolve_executable_selection, AnalysisError,
-    CatalogChoiceOutcome,
-};
+use crate::plugin::analysis::{analyze_executable_choice, analyze_template_options, AnalysisError};
 use crate::plugin::{CatalogView, Problem, ResolvedSelection};
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,29 +16,14 @@ pub(crate) fn analyze_template(
     selectable: &mut BTreeSet<String>,
     problems: &mut Vec<Problem>,
 ) -> Result<ResolvedSelection, AnalysisError> {
-    let executable_names: BTreeSet<String> = template
-        .executable
-        .choices
-        .iter()
-        .map(|choice| choice.name.clone())
-        .collect();
-    let CatalogChoiceOutcome {
-        selection: executable_selection,
-        value: executable_value,
-        problem,
-        unresolved: _,
-    } = process_catalog_choice(
-        &|reference| resolve_executable_selection(view, reference),
-        "executable",
-        &executable_names,
-        &template.executable.default,
+    let executable_selection = analyze_executable_choice(
+        view,
+        &template.executable,
         preset,
+        values,
+        selectable,
+        problems,
     )?;
-    if let Some(problem) = problem {
-        problems.push(problem);
-    }
-    selectable.insert("executable".to_string());
-    values.insert("executable".to_string(), executable_value);
 
     analyze_template_options(
         grammar,

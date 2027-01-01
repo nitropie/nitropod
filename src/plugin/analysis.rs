@@ -1,8 +1,8 @@
 //! Selection analysis helpers shared by engine plugins and the evaluator.
 
 use crate::document::{
-    CatalogRef, DisplayDecl, DisplayPreference, DocumentError, OptionDef, PathGrammar, Preset,
-    RefKind, SelectionPath, SelectionValue, TemplateOption, DISPLAY_PATH,
+    CatalogRef, ChoiceSet, DisplayDecl, DisplayPreference, DocumentError, OptionDef, PathGrammar,
+    Preset, RefKind, SelectionPath, SelectionValue, TemplateOption, DISPLAY_PATH,
 };
 use crate::plugin::{CatalogView, Fix, Problem, ProblemKind, ResolvedSelection};
 
@@ -305,6 +305,40 @@ pub(crate) fn resolve_executable_selection(
         name: executable.name,
         release: executable.release,
     })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn analyze_executable_choice(
+    view: &dyn CatalogView,
+    executable: &ChoiceSet,
+    preset: &Preset,
+    values: &mut BTreeMap<String, SelectionValue>,
+    selectable: &mut BTreeSet<String>,
+    problems: &mut Vec<Problem>,
+) -> Result<ResolvedSelection, AnalysisError> {
+    let executable_names: BTreeSet<String> = executable
+        .choices
+        .iter()
+        .map(|choice| choice.name.clone())
+        .collect();
+    let CatalogChoiceOutcome {
+        selection: executable_selection,
+        value: executable_value,
+        problem,
+        unresolved: _,
+    } = process_catalog_choice(
+        &|reference| resolve_executable_selection(view, reference),
+        "executable",
+        &executable_names,
+        &executable.default,
+        preset,
+    )?;
+    if let Some(problem) = problem {
+        problems.push(problem);
+    }
+    selectable.insert("executable".to_string());
+    values.insert("executable".to_string(), executable_value);
+    Ok(executable_selection)
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -1,7 +1,8 @@
 //! Generic executable catalog documents.
 
 use crate::document::{
-    check_document_header, invalid, object_value, string_field, DocumentError, DocumentKind,
+    check_document_header, invalid, object_value, optional_string_field, string_field,
+    DocumentError, DocumentKind,
 };
 use crate::json::Json;
 
@@ -16,6 +17,7 @@ pub struct GenericExecutable {
     pub release: String,
     pub metadata: ExecutableMetadata,
     pub exec: String,
+    pub data_dir: Option<String>,
 }
 
 impl GenericExecutable {
@@ -32,6 +34,16 @@ impl GenericExecutable {
             .get("metadata")
             .ok_or_else(|| invalid(location, schema_id, "missing field \"metadata\""))?;
         let metadata_object = object_value(metadata_value, "metadata", schema_id, location)?;
+        let data_dir = optional_string_field(object, "dataDir", schema_id, location)?;
+        if let Some(ref dir) = data_dir {
+            if !dir.starts_with('/') || dir == "/" || dir.contains('\0') || dir.contains('\\') {
+                return Err(invalid(
+                    location,
+                    schema_id,
+                    "field \"dataDir\" must be an absolute directory other than \"/\"",
+                ));
+            }
+        }
         Ok(GenericExecutable {
             name: string_field(object, "name", schema_id, location)?.to_string(),
             release: string_field(object, "release", schema_id, location)?.to_string(),
@@ -40,6 +52,7 @@ impl GenericExecutable {
                     .to_string(),
             },
             exec: string_field(object, "exec", schema_id, location)?.to_string(),
+            data_dir,
         })
     }
 }
