@@ -13,9 +13,9 @@ use crate::plugin::{
     Problem, ResolvedSelection, RowSpec,
 };
 use crate::standalone::{
-    display_args, parent_of_game_dir, parse_standalone_template, resolve_extension,
-    resolve_video_settings, save_dir_launch_env, validate_relative_subdir, validate_save_dir,
-    DisplayCvars,
+    apply_wrap_with_actions, display_args, parent_of_game_dir, parse_standalone_template,
+    resolve_extension, resolve_video_settings, save_dir_launch_env, validate_relative_subdir,
+    validate_save_dir, validate_wrap_with_rules, DisplayCvars,
 };
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -151,6 +151,7 @@ impl Yquake2Template {
             .unwrap_or_else(|| DEFAULT_YQUAKE2_CFG_DIR.to_string());
         validate_relative_subdir(&cfg_dir, "cfgDir")
             .map_err(|message| invalid(location, schema_id, message))?;
+        validate_wrap_with_rules(&header.options, &header.rules, location, schema_id)?;
         Ok(Yquake2Template {
             id: header.id,
             system: header.system,
@@ -244,17 +245,24 @@ fn compose_yquake2(
         args.extend(["+set".to_string(), "vid_renderer".to_string(), renderer]);
     }
     let (env, ensure_dirs) = save_dir_launch_env(&template.save_dir);
+    let (program, prefix_args, notes) = apply_wrap_with_actions(
+        catalog,
+        &template.options,
+        effective,
+        executable.exec.clone(),
+        "yquake2",
+    )?;
     Ok(LaunchPlan {
-        program: executable.exec,
+        program,
         args,
         rom: None,
-        prefix_args: Vec::new(),
+        prefix_args,
         files: Vec::new(),
         links: Vec::new(),
         stdin: StdinPolicy::Inherit,
         env,
         ensure_dirs,
         working_dir: None,
-        notes: Vec::new(),
+        notes,
     })
 }

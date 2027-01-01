@@ -13,7 +13,7 @@ let
   inherit (standalone)
     normalizeRelativeSubdir
     normalizeSaveDir
-    normalizeStandaloneOptions
+    normalizeStandaloneOptionsWith
     ;
 in
 {
@@ -53,7 +53,7 @@ in
       defaultExtension' = normalizeRelativeSubdir "${context}.defaultExtension" defaultExtension;
       saveDir' = normalizeSaveDir "${context}.saveDir" saveDir;
       cfgDir' = normalizeRelativeSubdir "${context}.cfgDir" cfgDir;
-      options' = normalizeStandaloneOptions "${context}.options" options;
+      options' = normalizeStandaloneOptionsWith { allowApply = true; } "${context}.options" options;
       rules' = normalizeRules "${context}.rules" rules;
       document = {
         schema = "nitropod.yquake2.template";

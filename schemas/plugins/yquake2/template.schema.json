@@ -93,6 +93,22 @@
                 "additionalProperties": { "type": "string", "minLength": 1 }
               }
             }
+          },
+          "apply": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["action", "tool"],
+                "additionalProperties": false,
+                "properties": {
+                  "action": { "const": "wrapWith" },
+                  "tool": { "type": "string", "minLength": 1 },
+                  "optional": { "type": "boolean" }
+                }
+              }
+            }
           }
         }
       }

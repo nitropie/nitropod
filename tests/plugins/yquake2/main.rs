@@ -11,7 +11,7 @@ mod display_tool;
 
 use nitropod::json::{parse, Json};
 use nitropod::schema;
-use nitropod::{Yquake2Template, YQUAKE2_TEMPLATE_SCHEMA_ID};
+use nitropod::{evaluate, handler_for, Root, Yquake2Template, YQUAKE2_TEMPLATE_SCHEMA_ID};
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -805,5 +805,479 @@ fn repair_leaves_a_declared_resolution_option_alone() {
             r#"{"options.resolution": "640x480", "options.unknown": "x"}"#
         ),
         selection_of(r#"{"options.resolution": "640x480"}"#)
+    );
+}
+
+fn wrap_options(optional: Option<bool>, default_value: &str) -> Json {
+    let mut options = parse(&format!(
+        r#"{{
+          "renderer": {{
+            "type": {{"enum": ["gles3", "soft"]}},
+            "default": "gles3",
+            "metadata": {{
+              "label": "Renderer",
+              "category": "Video",
+              "valueLabels": {{"gles3": "GLES 3", "soft": "Software"}}
+            }}
+          }},
+          "vsync": {{
+            "type": {{"enum": ["on", "off"]}},
+            "default": "on",
+            "metadata": {{"label": "VSync", "category": "Video"}}
+          }},
+          "gamemode": {{
+            "type": {{"enum": ["off", "on"]}},
+            "default": "{default_value}",
+            "metadata": {{"label": "Game mode", "category": "Game"}},
+            "apply": {{
+              "on": [{{"action": "wrapWith", "tool": "gamemode@latest"}}],
+              "off": []
+            }}
+          }}
+        }}"#
+    ))
+    .expect("wrap options json");
+    if let Some(optional) = optional {
+        let gamemode = support_json::field_mut(&mut options, "gamemode");
+        let apply = support_json::field_mut(gamemode, "apply");
+        let actions = support_json::array_mut(support_json::field_mut(apply, "on"));
+        actions[0]
+            .as_object_mut()
+            .expect("wrapWith action object")
+            .insert("optional".to_string(), Json::Bool(optional));
+    }
+    options
+}
+
+fn add_gamemode_rule(scratch: &TempRoot) {
+    scratch.mutate("templates/quake2/quake2-yquake2.json", |document| {
+        document.insert(
+            "rules",
+            parse(
+                r#"[{
+                  "id": "gamemode_required",
+                  "if": {"path": "options.gamemode", "equals": "on"},
+                  "requires": {"tool": "gamemode@latest"}
+                }]"#,
+            )
+            .expect("rule json"),
+        );
+    });
+}
+
+fn install_gamemode_tool(scratch: &TempRoot) -> PathBuf {
+    let bin = scratch.path().join("bin");
+    fs::create_dir_all(&bin).expect("create bin");
+    let wrapper = bin.join("gamemode-wrapper");
+    let record = scratch.path().join("gamemode-record");
+    fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\n{{\n  for arg in \"$@\"; do printf 'ARG=%s\\n' \"$arg\"; done\n}} > \"{}\"\nexec \"$@\"\n",
+            record.display()
+        ),
+    )
+    .expect("write wrapper stub");
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).expect("chmod wrapper stub");
+    scratch.mutate("catalog/tools/gamemode-1.8.2.json", |document| {
+        document.insert("exec", Json::String(wrapper.to_string_lossy().into_owned()));
+    });
+    record
+}
+
+fn remove_gamemode_tool(scratch: &TempRoot) {
+    fs::remove_file(scratch.path().join("catalog/tools/gamemode-1.8.2.json"))
+        .expect("remove gamemode tool");
+    scratch.mutate(support::TOOL_ALIASES_FIXTURE, |document| {
+        document
+            .as_object_mut()
+            .expect("aliases object")
+            .get_mut("tools")
+            .and_then(Json::as_object_mut)
+            .expect("tool aliases")
+            .remove("gamemode");
+    });
+}
+
+fn wrapper_args(record: &Path) -> Vec<String> {
+    fs::read_to_string(record)
+        .unwrap_or_else(|error| panic!("read wrapper record {}: {}", record.display(), error))
+        .lines()
+        .filter_map(|line| line.strip_prefix("ARG=").map(str::to_string))
+        .collect()
+}
+
+fn make_yquake2_content(scratch: &TempRoot) -> (PathBuf, PathBuf) {
+    let q2_root = scratch.path().join("roms/quake2");
+    let base_dir = q2_root.join("baseq2");
+    fs::create_dir_all(&base_dir).expect("create baseq2");
+    let pak = base_dir.join("pak0.pak");
+    fs::write(&pak, b"pak").expect("write pak");
+    (q2_root, pak)
+}
+
+fn gamemode_row(document: &Json) -> &Json {
+    document
+        .get("rows")
+        .and_then(Json::as_array)
+        .expect("rows")
+        .iter()
+        .find(|row| row.get("path").and_then(Json::as_str) == Some("options.gamemode"))
+        .expect("gamemode row")
+}
+
+#[test]
+fn yquake2_wrap_with_rejects_other_action_kinds() {
+    let scratch = TempRoot::from_fixture("yquake2-wrap-bad-action");
+    setup_yquake2_root(&scratch, Some(wrap_options(None, "on")));
+    for action in [
+        r#"{"action": "addArgs", "args": ["--x"]}"#,
+        r#"{"action": "setKey", "target": "core", "key": "k", "value": "v"}"#,
+    ] {
+        let replacement = parse(action).expect("action json");
+        scratch.mutate("templates/quake2/quake2-yquake2.json", |document| {
+            let gamemode = support_json::field_mut(document, "options");
+            let gamemode = support_json::field_mut(gamemode, "gamemode");
+            let apply = support_json::field_mut(gamemode, "apply");
+            let actions = support_json::array_mut(support_json::field_mut(apply, "on"));
+            actions[0] = replacement.clone();
+        });
+        let error = Root::load(scratch.path()).expect_err("non-wrapWith action must fail");
+        assert_eq!(error.code(), "invalid_document");
+        assert!(
+            error.to_string().contains("options.gamemode.apply.on[0]"),
+            "unexpected error: {}",
+            error
+        );
+    }
+}
+
+#[test]
+fn yquake2_strict_wrap_with_present_wraps_and_preserves_args_order() {
+    let scratch = TempRoot::from_fixture("yquake2-wrap-strict-present");
+    let (fake_home, runtime) = setup_yquake2_root(&scratch, Some(wrap_options(None, "on")));
+    add_gamemode_rule(&scratch);
+    enable_display(&scratch);
+    let bin = display_tool::install(&scratch);
+    display_tool::answer(
+        &bin,
+        "resolve.json",
+        &display_tool::resolve_answer(0, 1280, 720, 50),
+    );
+    let wrapper_record = install_gamemode_tool(&scratch);
+    let (q2_root, pak) = make_yquake2_content(&scratch);
+    let preset_path = scratch
+        .path()
+        .join(format!("presets/quake2/{PRESET_ID}.json"));
+    let record = scratch.path().join("record-strict-present");
+    let out = run_cli(
+        &scratch,
+        &fake_home,
+        &runtime,
+        &[
+            "run",
+            "--system",
+            "quake2",
+            "--config",
+            &preset_path.to_string_lossy(),
+            "--",
+            &pak.to_string_lossy(),
+        ],
+        Some(&record),
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.stderr.is_empty());
+    let expected_args = vec![
+        "-datadir".to_string(),
+        q2_root.to_string_lossy().into_owned(),
+        "-cfgdir".to_string(),
+        "yquake2".to_string(),
+        "+set".to_string(),
+        "vid_fullscreen".to_string(),
+        "1".to_string(),
+        "+set".to_string(),
+        "r_mode".to_string(),
+        "-1".to_string(),
+        "+set".to_string(),
+        "r_customwidth".to_string(),
+        "1280".to_string(),
+        "+set".to_string(),
+        "r_customheight".to_string(),
+        "720".to_string(),
+        "+set".to_string(),
+        "vid_rate".to_string(),
+        "50".to_string(),
+        "+set".to_string(),
+        "vid_displayindex".to_string(),
+        "0".to_string(),
+        "+set".to_string(),
+        "r_vsync".to_string(),
+        "1".to_string(),
+        "+set".to_string(),
+        "vid_renderer".to_string(),
+        "gles3".to_string(),
+    ];
+    let mut expected_wrapper = vec![scratch
+        .path()
+        .join("bin/yquake2")
+        .to_string_lossy()
+        .into_owned()];
+    expected_wrapper.extend(expected_args.clone());
+    assert_eq!(wrapper_args(&wrapper_record), expected_wrapper);
+    let (tag, _, _, args) = parse_record(&record);
+    assert_eq!(tag, "baseq2");
+    assert_eq!(args, expected_args);
+}
+
+#[test]
+fn yquake2_strict_wrap_with_without_rule_is_rejected_at_load() {
+    let scratch = TempRoot::from_fixture("yquake2-wrap-strict-no-rule");
+    setup_yquake2_root(&scratch, Some(wrap_options(None, "on")));
+    let error = Root::load(scratch.path()).expect_err("strict wrapper without rule must fail");
+    assert_eq!(error.code(), "invalid_document");
+    assert_eq!(
+        error.to_string(),
+        "invalid \"nitropod.yquake2.template\" document at templates/quake2/quake2-yquake2.json: wrapWith tool \"gamemode@latest\" on option \"options.gamemode\" value \"on\" needs an unconditional matching requires-tool rule"
+    );
+}
+
+#[test]
+fn yquake2_strict_wrap_with_missing_tool_reports_required_tool_error() {
+    let scratch = TempRoot::from_fixture("yquake2-wrap-strict-missing");
+    let (fake_home, runtime) = setup_yquake2_root(&scratch, Some(wrap_options(None, "on")));
+    add_gamemode_rule(&scratch);
+    remove_gamemode_tool(&scratch);
+    let (_, pak) = make_yquake2_content(&scratch);
+    let preset_path = scratch
+        .path()
+        .join(format!("presets/quake2/{PRESET_ID}.json"));
+    let preset_text = preset_path.to_string_lossy().into_owned();
+
+    let out = run_cli(
+        &scratch,
+        &fake_home,
+        &runtime,
+        &["validate", "--system", "quake2", "--config", &preset_text],
+        None,
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let validation = parse(&String::from_utf8(out.stdout).expect("stdout utf8")).expect("json");
+    assert_eq!(
+        validation.get("status").and_then(Json::as_str),
+        Some("incompatible")
+    );
+
+    let out = run_cli(
+        &scratch,
+        &fake_home,
+        &runtime,
+        &["options", "--system", "quake2", "--config", &preset_text],
+        None,
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let options = parse(&String::from_utf8(out.stdout).expect("stdout utf8")).expect("json");
+    assert_eq!(
+        gamemode_row(&options).get("availability"),
+        Some(
+            &parse(r#"{"available": false, "reason": "gamemode_required"}"#).expect("availability")
+        )
+    );
+
+    let record = scratch.path().join("record-strict-missing");
+    let out = run_cli(
+        &scratch,
+        &fake_home,
+        &runtime,
+        &[
+            "run",
+            "--system",
+            "quake2",
+            "--config",
+            &preset_text,
+            "--",
+            &pak.to_string_lossy(),
+        ],
+        Some(&record),
+    );
+    let message = assert_config_error_exit_78(out, &record, "strict missing");
+    assert_eq!(
+        message,
+        "preset is incompatible: options.gamemode: rule-violated (rule gamemode_required)"
+    );
+
+    let root = Root::load(scratch.path()).expect("load strict root");
+    let preset = root.presets.get(PRESET_ID).expect("preset");
+    let evaluation = evaluate(&root, "quake2", preset).expect("evaluate");
+    let template = root.template("quake2-yquake2").expect("template");
+    let launch_dir = scratch.path().join("planned-launch");
+    let error = handler_for(template)
+        .compose(&root, template, &evaluation.config, &pak, &launch_dir)
+        .expect_err("strict wrapper without tool must fail");
+    assert_eq!(error.code(), "config_error");
+    assert_eq!(
+        error.to_string(),
+        "required tool \"gamemode@latest\" is unavailable: unknown tool ref \"gamemode@latest\" at <resolve>"
+    );
+}
+
+#[test]
+fn yquake2_optional_wrap_with_present_wraps() {
+    let scratch = TempRoot::from_fixture("yquake2-wrap-optional-present");
+    let (fake_home, runtime) = setup_yquake2_root(&scratch, Some(wrap_options(Some(true), "on")));
+    let wrapper_record = install_gamemode_tool(&scratch);
+    let (q2_root, pak) = make_yquake2_content(&scratch);
+    let preset_path = scratch
+        .path()
+        .join(format!("presets/quake2/{PRESET_ID}.json"));
+    let record = scratch.path().join("record-optional-present");
+    let out = run_cli(
+        &scratch,
+        &fake_home,
+        &runtime,
+        &[
+            "run",
+            "--system",
+            "quake2",
+            "--config",
+            &preset_path.to_string_lossy(),
+            "--",
+            &pak.to_string_lossy(),
+        ],
+        Some(&record),
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.stderr.is_empty());
+    let expected_wrapper_prefix = vec![
+        scratch
+            .path()
+            .join("bin/yquake2")
+            .to_string_lossy()
+            .into_owned(),
+        "-datadir".to_string(),
+        q2_root.to_string_lossy().into_owned(),
+        "-cfgdir".to_string(),
+        "yquake2".to_string(),
+    ];
+    assert_eq!(wrapper_args(&wrapper_record)[..5], expected_wrapper_prefix);
+    let (tag, _, _, _) = parse_record(&record);
+    assert_eq!(tag, "baseq2");
+}
+
+#[test]
+fn yquake2_optional_wrap_with_tool_absent_is_compatible_and_runs_unwrapped() {
+    let scratch = TempRoot::from_fixture("yquake2-wrap-optional-absent");
+    let (fake_home, runtime) = setup_yquake2_root(&scratch, Some(wrap_options(Some(true), "on")));
+    remove_gamemode_tool(&scratch);
+    let (_, pak) = make_yquake2_content(&scratch);
+    let preset_path = scratch
+        .path()
+        .join(format!("presets/quake2/{PRESET_ID}.json"));
+    let preset_text = preset_path.to_string_lossy().into_owned();
+
+    let out = run_cli(
+        &scratch,
+        &fake_home,
+        &runtime,
+        &["validate", "--system", "quake2", "--config", &preset_text],
+        None,
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.stderr.is_empty());
+    let validation = parse(&String::from_utf8(out.stdout).expect("stdout utf8")).expect("json");
+    assert_eq!(
+        validation.get("status").and_then(Json::as_str),
+        Some("compatible")
+    );
+    assert_eq!(validation.get("problems"), Some(&Json::Array(Vec::new())));
+
+    let out = run_cli(
+        &scratch,
+        &fake_home,
+        &runtime,
+        &["options", "--system", "quake2", "--config", &preset_text],
+        None,
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.stderr.is_empty());
+    let options = parse(&String::from_utf8(out.stdout).expect("stdout utf8")).expect("json");
+    let gamemode = gamemode_row(&options);
+    assert_eq!(
+        gamemode.get("availability"),
+        Some(&parse(r#"{"available": true}"#).expect("availability"))
+    );
+    assert_eq!(gamemode.get("default").and_then(Json::as_str), Some("on"));
+    assert_eq!(gamemode.get("value").and_then(Json::as_str), Some("on"));
+    assert_eq!(gamemode.get("problems"), Some(&Json::Array(Vec::new())));
+
+    let record = scratch.path().join("record-optional-absent");
+    let out = run_cli(
+        &scratch,
+        &fake_home,
+        &runtime,
+        &[
+            "run",
+            "--system",
+            "quake2",
+            "--config",
+            &preset_text,
+            "--",
+            &pak.to_string_lossy(),
+        ],
+        Some(&record),
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        "nitropod: wrapper tool \"gamemode@latest\" is not applied: unknown tool ref \"gamemode@latest\" at <resolve>\n"
+    );
+    let (tag, _, _, _) = parse_record(&record);
+    assert_eq!(tag, "baseq2");
+}
+
+#[test]
+fn yquake2_optional_wrap_with_requires_tool_rule_is_rejected_at_load() {
+    let scratch = TempRoot::from_fixture("yquake2-wrap-optional-rule");
+    setup_yquake2_root(&scratch, Some(wrap_options(Some(true), "on")));
+    add_gamemode_rule(&scratch);
+    let error = Root::load(scratch.path()).expect_err("optional wrapper with rule must fail");
+    assert_eq!(error.code(), "invalid_document");
+    assert_eq!(
+        error.to_string(),
+        "invalid \"nitropod.yquake2.template\" document at templates/quake2/quake2-yquake2.json: optional wrapWith tool \"gamemode@latest\" on option \"options.gamemode\" value \"on\" must not have an unconditional matching requires-tool rule"
     );
 }
