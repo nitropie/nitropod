@@ -1,14 +1,14 @@
 # nitropod
 
-nitropod is the launch option configurator for the Nitropie retro-gaming
-appliance. It loads a generated root of catalog, template, presentation,
-system and preset documents, evaluates sparse presets against the available
-options, validates and repairs them, and composes launch plans for RetroArch
-generic executables and standalone ports.
+nitropod is a launch wrapper and configuration system for emulators and
+standalone game ports, built for the Nitropie retro-gaming appliance. It
+describes what each emulator can configure, stores choices as presets, validates
+and repairs those presets as available options change, and builds the runtime
+environment and command line to launch a game.
 
-The crate has no third-party runtime dependencies. Its JSON representation,
-schema validation and protocol documents are implemented in Rust so that
-output is deterministic on every supported platform.
+The crate has no third-party runtime dependencies. Its JSON handling, schema
+validation and protocol output are implemented in Rust for deterministic
+behaviour across platforms.
 
 ## Command line
 
