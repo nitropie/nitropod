@@ -48,6 +48,12 @@ pkgs.runCommand "nitropod-libretro-probe-fixtures"
     compile all_empty_values 29
     compile default_missing 30
     compile libm_only 31
+    compile load_options 32
+    compile load_fullpath 33
+    compile load_env 34
+    compile load_failure 35
+    compile hang_load 36
+    compile load_missing 37
     nm -D --undefined-only "$out/libm_only.so" | grep -q 'log10l'
     if readelf -d "$out/libm_only.so" | grep -q 'libm\.so'; then
       echo "libm_only.so must not list libm as a needed library" >&2

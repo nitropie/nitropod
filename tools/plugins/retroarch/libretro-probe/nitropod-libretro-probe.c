@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 
+#include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -28,11 +29,23 @@
 _Static_assert(ATOMIC_POINTER_LOCK_FREE == 2, "pointer atomics must be lock-free");
 
 enum {
-   RETRO_ENVIRONMENT_SET_VARIABLES = 16, RETRO_ENVIRONMENT_GET_LOG_INTERFACE = 27,
-   RETRO_ENVIRONMENT_GET_LANGUAGE = 39, RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION = 52,
+   RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY = 9, RETRO_ENVIRONMENT_SET_PIXEL_FORMAT = 10,
+   RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS = 11, RETRO_ENVIRONMENT_SET_VARIABLES = 16,
+   RETRO_ENVIRONMENT_GET_LOG_INTERFACE = 27,
+   RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY = 30,
+   RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY = 31,
+   RETRO_ENVIRONMENT_SET_CONTROLLER_INFO = 35, RETRO_ENVIRONMENT_SET_MEMORY_MAPS = 36,
+   RETRO_ENVIRONMENT_GET_LANGUAGE = 39,
+   RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS = 42,
+   RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION = 52,
    RETRO_ENVIRONMENT_SET_CORE_OPTIONS = 53, RETRO_ENVIRONMENT_SET_CORE_OPTIONS_INTL = 54,
    RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2 = 67, RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL = 68,
+   RETRO_ENVIRONMENT_EXPERIMENTAL = 0x10000,
    RETRO_LANGUAGE_ENGLISH = 0
+};
+
+enum retro_pixel_format {
+   RETRO_PIXEL_FORMAT_XRGB8888 = 1, RETRO_PIXEL_FORMAT_RGB565 = 2
 };
 
 enum retro_log_level {
@@ -76,6 +89,18 @@ struct retro_core_options_intl {
 
 struct retro_core_options_v2_intl { struct retro_core_options_v2 *us, *local; };
 
+struct retro_system_info {
+   const char *library_name, *library_version, *valid_extensions;
+   bool need_fullpath, block_extract;
+};
+
+struct retro_game_info {
+   const char *path;
+   const void *data;
+   size_t size;
+   const char *meta;
+};
+
 typedef void (*retro_set_environment_fn)(retro_environment_t);
 typedef void (*retro_set_video_refresh_fn)(retro_video_refresh_t);
 typedef void (*retro_set_audio_sample_fn)(retro_audio_sample_t);
@@ -83,6 +108,8 @@ typedef void (*retro_set_audio_sample_batch_fn)(retro_audio_sample_batch_t);
 typedef void (*retro_set_input_poll_fn)(retro_input_poll_t);
 typedef void (*retro_set_input_state_fn)(retro_input_state_t);
 typedef void (*retro_lifecycle_fn)(void);
+typedef void (*retro_get_system_info_fn)(struct retro_system_info *info);
+typedef bool (*retro_load_game_fn)(const struct retro_game_info *info);
 
 struct probe_value { char *value, *label; };
 
@@ -102,7 +129,7 @@ struct probe_capture {
 };
 
 struct command_line {
-   const char *core_path, *output_path;
+   const char *core_path, *output_path, *content_path;
    unsigned int timeout_seconds;
    bool allow_init;
 };
@@ -114,6 +141,9 @@ static const char *active_phase = "retro_set_environment";
 static bool capture_failed = false;
 static char failure_detail[256];
 static _Atomic(char *) active_temp_path = NULL;
+static _Atomic(char *) active_temp_dir = NULL;
+static char *temp_directory_path = NULL;
+static bool content_enabled = false;
 
 static void fail_capture(const char *message) {
    if (!capture_failed) {
@@ -464,6 +494,33 @@ static bool probe_environment(unsigned cmd, void *data) {
    struct probe_capture next;
    const char *callback;
    bool okay;
+   if (content_enabled) {
+      switch (cmd) {
+         case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT: {
+            const enum retro_pixel_format *format = data;
+            if (format == NULL)
+               return false;
+            return *format == RETRO_PIXEL_FORMAT_XRGB8888
+               || *format == RETRO_PIXEL_FORMAT_RGB565;
+         }
+         case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
+         case RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY:
+         case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
+            if (data == NULL || temp_directory_path == NULL)
+               return false;
+            *(const char **)data = temp_directory_path;
+            return true;
+         case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
+         case RETRO_ENVIRONMENT_SET_CONTROLLER_INFO:
+         case RETRO_ENVIRONMENT_SET_MEMORY_MAPS:
+         case RETRO_ENVIRONMENT_SET_MEMORY_MAPS | RETRO_ENVIRONMENT_EXPERIMENTAL:
+         case RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS:
+         case RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS | RETRO_ENVIRONMENT_EXPERIMENTAL:
+            return true;
+         default:
+            break;
+      }
+   }
    if (cmd == RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION
          || cmd == RETRO_ENVIRONMENT_GET_LANGUAGE
          || cmd == RETRO_ENVIRONMENT_GET_LOG_INTERFACE) {
@@ -576,6 +633,217 @@ static void register_optional_callbacks(void *library) {
       set_state(noop_input_state);
 }
 
+static void remove_temp_tree(const char *path) {
+   struct stat metadata;
+   if (lstat(path, &metadata) != 0)
+      return;
+   if (S_ISDIR(metadata.st_mode)) {
+      DIR *directory = opendir(path);
+      if (directory != NULL) {
+         struct dirent *entry;
+         while ((entry = readdir(directory)) != NULL) {
+            size_t length;
+            char *child;
+            if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
+               continue;
+            length = strlen(path) + strlen(entry->d_name) + 2;
+            child = malloc(length);
+            if (child == NULL)
+               continue;
+            snprintf(child, length, "%s/%s", path, entry->d_name);
+            remove_temp_tree(child);
+            free(child);
+         }
+         (void)closedir(directory);
+      }
+      (void)rmdir(path);
+   } else
+      (void)unlink(path);
+}
+
+static void discard_temp_directory(void) {
+   char *path = temp_directory_path;
+   if (path == NULL)
+      return;
+   remove_temp_tree(path);
+   atomic_store_explicit(&active_temp_dir, NULL, memory_order_release);
+   free(path);
+   temp_directory_path = NULL;
+}
+
+static bool create_temp_directory(void) {
+   static const char suffix[] = "nitropod-libretro-probe.XXXXXX";
+   const char *base = getenv("TMPDIR");
+   size_t base_length;
+   bool separator;
+   char *template;
+   if (base == NULL || base[0] == '\0')
+      base = "/tmp";
+   base_length = strlen(base);
+   separator = base[base_length - 1] != '/';
+   template = malloc(base_length + (separator ? 1 : 0) + sizeof suffix);
+   if (template == NULL) {
+      fprintf(stderr, "nitropod-libretro-probe: cannot create temporary directory: out of memory\n");
+      return false;
+   }
+   snprintf(template, base_length + (separator ? 1 : 0) + sizeof suffix,
+      "%s%s%s", base, separator ? "/" : "", suffix);
+   if (mkdtemp(template) == NULL) {
+      int error = errno;
+      fprintf(stderr, "nitropod-libretro-probe: cannot create temporary directory under \"%s\": %s\n",
+         base, strerror(error));
+      free(template);
+      return false;
+   }
+   temp_directory_path = template;
+   atomic_store_explicit(&active_temp_dir, template, memory_order_release);
+   return true;
+}
+
+static bool open_content_file(const char *path, int *descriptor, size_t *length) {
+   struct stat metadata;
+   int error;
+   int fd;
+   if (lstat(path, &metadata) != 0) {
+      error = errno;
+      fprintf(stderr, "nitropod-libretro-probe: cannot read content \"%s\": %s\n",
+         path, strerror(error));
+      return false;
+   }
+   if (!S_ISREG(metadata.st_mode)) {
+      fprintf(stderr,
+         "nitropod-libretro-probe: cannot read content \"%s\": unsupported non-regular file\n",
+         path);
+      return false;
+   }
+   fd = open(path, O_RDONLY | O_NOFOLLOW);
+   if (fd < 0) {
+      error = errno;
+      fprintf(stderr, "nitropod-libretro-probe: cannot read content \"%s\": %s\n",
+         path, strerror(error));
+      return false;
+   }
+   if (fstat(fd, &metadata) != 0) {
+      error = errno;
+      (void)close(fd);
+      fprintf(stderr, "nitropod-libretro-probe: cannot read content \"%s\": %s\n",
+         path, strerror(error));
+      return false;
+   }
+   if (!S_ISREG(metadata.st_mode) || metadata.st_size < 0) {
+      (void)close(fd);
+      fprintf(stderr,
+         "nitropod-libretro-probe: cannot read content \"%s\": unsupported non-regular file\n",
+         path);
+      return false;
+   }
+   *descriptor = fd;
+   *length = (size_t)metadata.st_size;
+   return true;
+}
+
+static bool prepare_game_info(const char *path, bool need_fullpath,
+      struct retro_game_info *game_info, unsigned char **owned_data) {
+   int fd;
+   int error;
+   size_t length;
+   size_t offset = 0;
+   unsigned char *buffer;
+   memset(game_info, 0, sizeof *game_info);
+   game_info->path = path;
+   *owned_data = NULL;
+   if (!open_content_file(path, &fd, &length))
+      return false;
+   if (need_fullpath) {
+      (void)close(fd);
+      return true;
+   }
+   buffer = malloc(length == 0 ? 1 : length);
+   if (buffer == NULL) {
+      (void)close(fd);
+      fprintf(stderr, "nitropod-libretro-probe: cannot read content \"%s\": out of memory\n", path);
+      return false;
+   }
+   while (offset < length) {
+      ssize_t got = read(fd, buffer + offset, length - offset);
+      if (got < 0) {
+         if (errno == EINTR)
+            continue;
+         error = errno;
+         (void)close(fd);
+         free(buffer);
+         fprintf(stderr, "nitropod-libretro-probe: cannot read content \"%s\": %s\n",
+            path, strerror(error));
+         return false;
+      }
+      if (got == 0)
+         break;
+      offset += (size_t)got;
+   }
+   (void)close(fd);
+   game_info->data = buffer;
+   game_info->size = offset;
+   *owned_data = buffer;
+   return true;
+}
+
+static bool run_content_phase(void *library, const struct command_line *options) {
+   retro_lifecycle_fn initialize = NULL;
+   retro_lifecycle_fn deinitialize = NULL;
+   retro_get_system_info_fn get_system_info = NULL;
+   retro_load_game_fn load_game = NULL;
+   retro_lifecycle_fn unload_game = NULL;
+   struct retro_system_info sys_info;
+   struct retro_game_info game_info;
+   unsigned char *content_data = NULL;
+   bool initialized = false;
+   bool okay = true;
+   register_optional_callbacks(library);
+   load_symbol(library, "retro_init", &initialize, sizeof initialize);
+   if (initialize == NULL) {
+      fail_capture("missing retro_init");
+      return false;
+   }
+   load_symbol(library, "retro_deinit", &deinitialize, sizeof deinitialize);
+   active_phase = "retro_init";
+   initialize();
+   initialized = true;
+   if (capture_failed)
+      okay = false;
+   else {
+      memset(&sys_info, 0, sizeof sys_info);
+      load_symbol(library, "retro_get_system_info", &get_system_info, sizeof get_system_info);
+      if (get_system_info == NULL) {
+         fail_capture("missing retro_get_system_info");
+         okay = false;
+      } else {
+         get_system_info(&sys_info);
+         if (!prepare_game_info(options->content_path, sys_info.need_fullpath,
+               &game_info, &content_data))
+            okay = false;
+         else {
+            load_symbol(library, "retro_load_game", &load_game, sizeof load_game);
+            load_symbol(library, "retro_unload_game", &unload_game, sizeof unload_game);
+            active_phase = "retro_load_game";
+            if (load_game == NULL) {
+               fail_capture("missing retro_load_game");
+               okay = false;
+            } else if (!load_game(&game_info)) {
+               fail_capture("retro_load_game failed");
+               okay = false;
+            } else if (unload_game != NULL)
+               unload_game();
+         }
+      }
+   }
+   if (initialized && deinitialize != NULL)
+      deinitialize();
+   free(content_data);
+   if (capture_failed)
+      okay = false;
+   return okay;
+}
+
 static void timeout_handler(int signal_number) {
    static const char message[] = "nitropod-libretro-probe: timed out\n";
    char *path;
@@ -584,6 +852,9 @@ static void timeout_handler(int signal_number) {
    path = atomic_load_explicit(&active_temp_path, memory_order_acquire);
    if (path != NULL)
       (void)unlink(path);
+   path = atomic_load_explicit(&active_temp_dir, memory_order_acquire);
+   if (path != NULL)
+      (void)rmdir(path);
    ignored = write(STDERR_FILENO, message, sizeof message - 1);
    (void)ignored;
    _exit(124);
@@ -722,6 +993,7 @@ static int parse_command_line(int argc, char **argv, struct command_line *result
    bool seen_allow_init = false;
    bool seen_timeout = false;
    bool seen_output = false;
+   bool seen_content = false;
    int argument;
    memset(result, 0, sizeof *result);
    result->timeout_seconds = PROBE_DEFAULT_TIMEOUT;
@@ -763,6 +1035,21 @@ static int parse_command_line(int argc, char **argv, struct command_line *result
             return 2;
          }
          seen_output = true;
+      } else if (strcmp(current, "--content") == 0) {
+         if (seen_content) {
+            print_usage_error("--content may be given only once");
+            return 2;
+         }
+         if (argument + 1 >= argc || argv[argument + 1][0] == '-') {
+            print_usage_error("--content requires a value");
+            return 2;
+         }
+         result->content_path = argv[++argument];
+         if (result->content_path[0] == '\0') {
+            print_usage_error("--content requires a value");
+            return 2;
+         }
+         seen_content = true;
       } else if (current[0] == '-') {
          fprintf(stderr, "nitropod-libretro-probe: unknown option \"%s\"\n", current);
          return 2;
@@ -963,6 +1250,23 @@ static bool teardown_library(void **library, const char *core_path) {
    return okay;
 }
 
+static bool prepare_stdout(bool use_stdout, int *saved_stdout) {
+   if (use_stdout) {
+      *saved_stdout = dup(STDOUT_FILENO);
+      if (*saved_stdout < 0) {
+         fprintf(stderr, "nitropod-libretro-probe: cannot save stdout: %s\n", strerror(errno));
+         return false;
+      }
+   }
+   if (dup2(STDERR_FILENO, STDOUT_FILENO) < 0) {
+      fprintf(stderr, "nitropod-libretro-probe: cannot redirect stdout: %s\n", strerror(errno));
+      if (*saved_stdout >= 0)
+         close(*saved_stdout);
+      return false;
+   }
+   return true;
+}
+
 int main(int argc, char **argv) {
    struct command_line options;
    struct sigaction action;
@@ -976,6 +1280,7 @@ int main(int argc, char **argv) {
    bool teardown_done = false;
    if (parse_command_line(argc, argv, &options) != 0)
       return 2;
+   content_enabled = options.content_path != NULL;
    memset(&pending, 0, sizeof pending);
    memset(&action, 0, sizeof action);
    action.sa_handler = timeout_handler;
@@ -984,17 +1289,10 @@ int main(int argc, char **argv) {
       fprintf(stderr, "nitropod-libretro-probe: cannot install timeout handler: %s\n", strerror(errno));
       return 1;
    }
-   if (options.output_path == NULL) {
-      saved_stdout = dup(STDOUT_FILENO);
-      if (saved_stdout < 0) {
-         fprintf(stderr, "nitropod-libretro-probe: cannot save stdout: %s\n", strerror(errno));
-         return 1;
-      }
-   }
-   if (dup2(STDERR_FILENO, STDOUT_FILENO) < 0) {
-      fprintf(stderr, "nitropod-libretro-probe: cannot redirect stdout: %s\n", strerror(errno));
-      if (saved_stdout >= 0)
-         close(saved_stdout);
+   if (content_enabled && !create_temp_directory())
+      return 1;
+   if (!prepare_stdout(options.output_path == NULL, &saved_stdout)) {
+      discard_temp_directory();
       return 1;
    }
    (void)alarm(options.timeout_seconds);
@@ -1013,7 +1311,13 @@ int main(int argc, char **argv) {
    }
    active_phase = "retro_set_environment";
    set_environment(probe_environment);
-   if (!capture_failed && capture.option_count == 0 && options.allow_init) {
+   if (content_enabled) {
+      if (!capture_failed && !run_content_phase(library, &options)) {
+         if (capture_failed)
+            fprintf(stderr, "nitropod-libretro-probe: %s\n", failure_detail);
+         goto cleanup;
+      }
+   } else if (!capture_failed && capture.option_count == 0 && options.allow_init) {
       load_symbol(library, "retro_init", &initialize, sizeof initialize);
       if (initialize != NULL) {
          active_phase = "retro_init";
@@ -1072,5 +1376,6 @@ cleanup:
    if (saved_stdout >= 0)
       close(saved_stdout);
    clear_capture(&capture);
+   discard_temp_directory();
    return exit_code;
 }

@@ -327,6 +327,31 @@ LIBM_ONLY_DOC = expected_document(
 )
 
 
+CONTENT_BYTES = b"NES\x1a probe content fixture \x00\xfftail\n"
+
+
+LOAD_OPTIONS_DOC = expected_document(
+    "SET_CORE_OPTIONS_V2",
+    "retro_load_game",
+    [],
+    [
+        expected_option(
+            "load_option",
+            "Load option",
+            None,
+            "Load info",
+            None,
+            None,
+            "on",
+            [
+                expected_value("off", "Off"),
+                expected_value("on", "On"),
+            ],
+        )
+    ],
+)
+
+
 V1_DOC = expected_document(
     "SET_CORE_OPTIONS",
     "retro_set_environment",
@@ -554,12 +579,21 @@ class Check:
         self.sequence += 1
         return self.workspace / f"{prefix}-{self.sequence}{suffix}"
 
-    def run_probe(self, args, marker=None, harness_timeout=15, umask_value=None):
+    def run_probe(
+        self,
+        args,
+        marker=None,
+        harness_timeout=15,
+        umask_value=None,
+        env_extra=None,
+    ):
         environment = os.environ.copy()
         if marker is not None:
             environment["PROBE_FIXTURE_MARKER"] = str(marker)
         else:
             environment.pop("PROBE_FIXTURE_MARKER", None)
+        if env_extra is not None:
+            environment.update(env_extra)
         options = {"umask": umask_value} if umask_value is not None else {}
         start = time.monotonic()
         try:
@@ -717,9 +751,9 @@ class Check:
         )
 
     def expect_success_stdout(
-        self, args, expected, label, marker=None, expected_stderr=b""
+        self, args, expected, label, marker=None, expected_stderr=b"", env_extra=None
     ):
-        result, _ = self.run_probe(args, marker=marker)
+        result, _ = self.run_probe(args, marker=marker, env_extra=env_extra)
         if result.returncode != 0:
             fail(
                 f"{label}: exit {result.returncode}; stdout={result.stdout!r} "
@@ -732,10 +766,12 @@ class Check:
         return document
 
     def expect_success_file(
-        self, args, expected, label, marker=None, expected_stderr=b""
+        self, args, expected, label, marker=None, expected_stderr=b"", env_extra=None
     ):
         output_path = self.next_path(label.replace(" ", "-"))
-        result, _ = self.run_probe([*args, "--output", output_path], marker=marker)
+        result, _ = self.run_probe(
+            [*args, "--output", output_path], marker=marker, env_extra=env_extra
+        )
         if result.returncode != 0:
             fail(
                 f"{label}: exit {result.returncode}; stdout={result.stdout!r} "
@@ -752,8 +788,16 @@ class Check:
         self.cases.append(label)
         return document
 
-    def expect_failure(self, args, label, expected_code=None, stderr_part=None):
-        result, _ = self.run_probe(args)
+    def expect_failure(
+        self,
+        args,
+        label,
+        expected_code=None,
+        stderr_part=None,
+        marker=None,
+        env_extra=None,
+    ):
+        result, _ = self.run_probe(args, marker=marker, env_extra=env_extra)
         if expected_code is None:
             require(result.returncode != 0, f"{label}: unexpectedly succeeded")
         else:
@@ -964,6 +1008,265 @@ def check_init_opt_in(check):
         partial_marker.read_bytes(), b"partial_init\n", "partial init marker calls"
     )
     check.cases.append("partial init callbacks and optional deinit")
+
+
+def check_content_load_options(check):
+    """--content loads content and captures options declared in retro_load_game."""
+    fixtures = check.fixtures
+    content = check.next_path("content-load-options", ".bin")
+    content.write_bytes(CONTENT_BYTES)
+
+    marker = check.next_path("load-options-marker", ".txt")
+    check.expect_success_stdout(
+        ["--content", content, fixtures / "load_options.so"],
+        LOAD_OPTIONS_DOC,
+        "content load options stdout",
+        marker=marker,
+    )
+    require_equal(
+        marker.read_bytes(),
+        b"init\nload\nunload\ndeinit\n",
+        "content load options lifecycle markers",
+    )
+
+    file_marker = check.next_path("load-options-file-marker", ".txt")
+    check.expect_success_file(
+        ["--content", content, fixtures / "load_options.so"],
+        LOAD_OPTIONS_DOC,
+        "content load options file output",
+        marker=file_marker,
+    )
+    require_equal(
+        file_marker.read_bytes(),
+        b"init\nload\nunload\ndeinit\n",
+        "content load options file lifecycle markers",
+    )
+
+    no_marker = check.next_path("load-options-no-content-marker", ".txt")
+    check.expect_success_stdout(
+        [fixtures / "load_options.so"],
+        ZERO_DOCUMENT,
+        "load options ignored without content",
+        marker=no_marker,
+    )
+    require(not no_marker.exists(), "load ran without --content")
+
+
+def check_content_fullpath(check):
+    """--content honours retro_system_info.need_fullpath."""
+    fixtures = check.fixtures
+    content = check.next_path("content-fullpath", ".bin")
+    content.write_bytes(CONTENT_BYTES)
+    marker = check.next_path("load-fullpath-marker", ".txt")
+    check.expect_success_stdout(
+        ["--content", content, fixtures / "load_fullpath.so"],
+        ZERO_DOCUMENT,
+        "content need_fullpath true",
+        marker=marker,
+        env_extra={"PROBE_FIXTURE_CONTENT": str(content)},
+    )
+    require_equal(
+        marker.read_bytes(),
+        b"init\nload\nunload\ndeinit\n",
+        "content need_fullpath true lifecycle markers",
+    )
+
+
+def check_content_environment(check):
+    """--content answers load environment calls with one temporary directory."""
+    fixtures = check.fixtures
+    content = check.next_path("content-environment", ".bin")
+    content.write_bytes(CONTENT_BYTES)
+    marker = check.next_path("load-environment-marker", ".txt")
+    check.expect_success_stdout(
+        ["--content", content, fixtures / "load_env.so"],
+        ZERO_DOCUMENT,
+        "content environment answers",
+        marker=marker,
+    )
+    lines = marker.read_bytes().decode("utf-8").splitlines()
+    require_equal(lines[0], "init", "content environment first marker")
+    directories = [line[len("dir=") :] for line in lines if line.startswith("dir=")]
+    require_equal(len(directories), 1, "content environment directory marker count")
+    require_equal(
+        lines[2:], ["load", "unload", "deinit"], "content environment lifecycle markers"
+    )
+    directory = Path(directories[0])
+    require(
+        not directory.exists(),
+        f"content environment temporary directory was not removed: {directory}",
+    )
+    check.cases.append("content environment temporary directory removed")
+
+
+def check_content_load_failure(check):
+    """A failed retro_load_game fails the probe without unloading."""
+    fixtures = check.fixtures
+    content = check.next_path("content-load-failure", ".bin")
+    content.write_bytes(CONTENT_BYTES)
+    marker = check.next_path("load-failure-marker", ".txt")
+    sentinel = check.next_path("load-failure-output")
+    sentinel.write_bytes(b"SENTINEL\n")
+    check.expect_failure(
+        ["--output", sentinel, "--content", content, fixtures / "load_failure.so"],
+        "content load failure",
+        expected_code=1,
+        stderr_part="retro_load_game failed",
+        marker=marker,
+    )
+    require_equal(
+        sentinel.read_bytes(),
+        b"SENTINEL\n",
+        "content load failure preserves output sentinel",
+    )
+    lines = marker.read_bytes().decode("utf-8").splitlines()
+    require_equal(lines[0], "init", "content load failure first marker")
+    directories = [line[len("dir=") :] for line in lines if line.startswith("dir=")]
+    require_equal(len(directories), 1, "content load failure directory marker count")
+    require_equal(
+        lines[2:],
+        ["load", "deinit"],
+        "content load failure skips unload and runs deinit",
+    )
+    directory = Path(directories[0])
+    require(
+        not directory.exists(),
+        f"content load failure temporary directory was not removed: {directory}",
+    )
+    check.cases.append("content load failure temporary directory removed")
+
+
+def check_content_missing_load_symbol(check):
+    """A core missing retro_load_game fails the probe and still deinits."""
+    fixtures = check.fixtures
+    content = check.next_path("content-load-missing", ".bin")
+    content.write_bytes(CONTENT_BYTES)
+    marker = check.next_path("load-missing-marker", ".txt")
+    check.expect_failure(
+        ["--content", content, fixtures / "load_missing.so"],
+        "content missing retro_load_game",
+        expected_code=1,
+        stderr_part="missing retro_load_game",
+        marker=marker,
+    )
+    require_equal(
+        marker.read_bytes(),
+        b"init\ndeinit\n",
+        "content missing retro_load_game lifecycle markers",
+    )
+
+
+def check_content_cli_usage(check):
+    """--content usage errors and unreadable content fail clearly."""
+    fixtures = check.fixtures
+    zero_fixture = fixtures / "zero.so"
+    content = check.next_path("content-cli", ".bin")
+    content.write_bytes(CONTENT_BYTES)
+    other_content = check.next_path("content-cli-other", ".bin")
+    other_content.write_bytes(CONTENT_BYTES)
+    usage_cases = [
+        (["--content"], "content missing value"),
+        (["--content", "--root", zero_fixture], "content reserved value"),
+        (["--content", "", zero_fixture], "content empty value"),
+        (
+            ["--content", content, "--content", other_content, zero_fixture],
+            "duplicate content",
+        ),
+    ]
+    for args, label in usage_cases:
+        check.expect_failure(
+            args, label, expected_code=2, stderr_part="nitropod-libretro-probe:"
+        )
+
+    missing = check.next_path("content-missing", ".bin")
+    marker = check.next_path("content-missing-marker", ".txt")
+    check.expect_failure(
+        ["--content", missing, fixtures / "load_options.so"],
+        "missing content file",
+        expected_code=1,
+        stderr_part="cannot read content",
+        marker=marker,
+    )
+    require_equal(
+        marker.read_bytes(),
+        b"init\ndeinit\n",
+        "missing content file lifecycle markers",
+    )
+
+    directory = check.workspace / "content-directory"
+    directory.mkdir()
+    check.expect_failure(
+        ["--content", directory, fixtures / "load_options.so"],
+        "directory content rejected",
+        expected_code=1,
+        stderr_part="unsupported non-regular file",
+    )
+
+    unreadable = check.next_path("content-unreadable", ".bin")
+    unreadable.write_bytes(CONTENT_BYTES)
+    os.chmod(unreadable, 0o000)
+    try:
+        check.expect_failure(
+            ["--content", unreadable, fixtures / "load_options.so"],
+            "unreadable content rejected",
+            expected_code=1,
+            stderr_part="cannot read content",
+        )
+    finally:
+        os.chmod(unreadable, 0o600)
+
+
+def check_content_timeouts(check):
+    """A core that hangs in retro_load_game hits --timeout and cleans up."""
+    fixtures = check.fixtures
+    content = check.next_path("content-hang-load", ".bin")
+    content.write_bytes(CONTENT_BYTES)
+    marker = check.next_path("hang-load-marker", ".txt")
+    output_path = check.next_path("hang-load-output")
+    output_path.write_bytes(b"SENTINEL\n")
+    result, elapsed = check.run_probe(
+        [
+            "--content",
+            content,
+            "--timeout",
+            "1",
+            "--output",
+            output_path,
+            fixtures / "hang_load.so",
+        ],
+        marker=marker,
+    )
+    require_equal(result.returncode, 124, "content load timeout exit code")
+    require(
+        0.75 <= elapsed <= 3.0,
+        f"content load timeout elapsed {elapsed:.3f}s outside expected bound",
+    )
+    require(
+        result.stdout == b"", f"content load timeout wrote stdout: {result.stdout!r}"
+    )
+    require_equal(
+        result.stderr,
+        b"nitropod-libretro-probe: timed out\n",
+        "content load timeout stderr",
+    )
+    require_equal(
+        output_path.read_bytes(),
+        b"SENTINEL\n",
+        "content load timeout output untouched",
+    )
+    lines = marker.read_bytes().decode("utf-8").splitlines()
+    require_equal(lines[0], "init", "content load timeout first marker")
+    require_equal(len(lines), 2, "content load timeout marker count")
+    require(
+        lines[1].startswith("dir="),
+        f"content load timeout directory marker: {lines!r}",
+    )
+    directory = Path(lines[1][len("dir=") :])
+    require(
+        not directory.exists(),
+        f"content load timeout left temporary directory: {directory}",
+    )
+    check.cases.append("content load timeout cleanup")
 
 
 def check_noisy_output(check):
@@ -1301,6 +1604,13 @@ def run_checks(check):
     check_value_guards(check)
     check_libm_host_symbols(check)
     check_init_opt_in(check)
+    check_content_load_options(check)
+    check_content_fullpath(check)
+    check_content_environment(check)
+    check_content_load_failure(check)
+    check_content_missing_load_symbol(check)
+    check_content_cli_usage(check)
+    check_content_timeouts(check)
     check_noisy_output(check)
     check_output_modes(check)
     check_unsupported_destinations(check)

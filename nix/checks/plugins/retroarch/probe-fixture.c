@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 
+#include <dirent.h>
 #include <fcntl.h>
 #include <math.h>
 #include <signal.h>
@@ -9,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #ifndef PROBE_FIXTURE_KIND
@@ -46,6 +48,12 @@
 #define FIXTURE_ALL_EMPTY_VALUES 29
 #define FIXTURE_DEFAULT_MISSING 30
 #define FIXTURE_LIBM_ONLY 31
+#define FIXTURE_LOAD_OPTIONS 32
+#define FIXTURE_LOAD_FULLPATH 33
+#define FIXTURE_LOAD_ENV 34
+#define FIXTURE_LOAD_FAILURE 35
+#define FIXTURE_HANG_LOAD 36
+#define FIXTURE_LOAD_MISSING 37
 
 #define RETRO_NUM_CORE_OPTION_VALUES_MAX 128
 
@@ -56,14 +64,30 @@ enum
 
 enum
 {
+   RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY = 9,
+   RETRO_ENVIRONMENT_SET_PIXEL_FORMAT = 10,
+   RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS = 11,
    RETRO_ENVIRONMENT_SET_VARIABLES = 16,
    RETRO_ENVIRONMENT_GET_LOG_INTERFACE = 27,
+   RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY = 30,
+   RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY = 31,
+   RETRO_ENVIRONMENT_SET_CONTROLLER_INFO = 35,
+   RETRO_ENVIRONMENT_SET_MEMORY_MAPS = 36,
    RETRO_ENVIRONMENT_GET_LANGUAGE = 39,
+   RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS = 42,
    RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION = 52,
    RETRO_ENVIRONMENT_SET_CORE_OPTIONS = 53,
    RETRO_ENVIRONMENT_SET_CORE_OPTIONS_INTL = 54,
    RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2 = 67,
-   RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL = 68
+   RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL = 68,
+   RETRO_ENVIRONMENT_EXPERIMENTAL = 0x10000
+};
+
+enum retro_pixel_format
+{
+   RETRO_PIXEL_FORMAT_0RGB1555 = 0,
+   RETRO_PIXEL_FORMAT_XRGB8888 = 1,
+   RETRO_PIXEL_FORMAT_RGB565 = 2
 };
 
 enum retro_log_level
@@ -145,7 +169,27 @@ struct retro_core_options_v2_intl
    struct retro_core_options_v2 *local;
 };
 
-#if PROBE_FIXTURE_KIND == FIXTURE_INIT_ONLY || PROBE_FIXTURE_KIND == FIXTURE_INIT_PARTIAL
+struct retro_system_info
+{
+   const char *library_name;
+   const char *library_version;
+   const char *valid_extensions;
+   bool need_fullpath;
+   bool block_extract;
+};
+
+struct retro_game_info
+{
+   const char *path;
+   const void *data;
+   size_t size;
+   const char *meta;
+};
+
+#if PROBE_FIXTURE_KIND == FIXTURE_INIT_ONLY || PROBE_FIXTURE_KIND == FIXTURE_INIT_PARTIAL || \
+    PROBE_FIXTURE_KIND == FIXTURE_LOAD_OPTIONS || PROBE_FIXTURE_KIND == FIXTURE_LOAD_FULLPATH || \
+    PROBE_FIXTURE_KIND == FIXTURE_LOAD_ENV || PROBE_FIXTURE_KIND == FIXTURE_LOAD_FAILURE || \
+    PROBE_FIXTURE_KIND == FIXTURE_HANG_LOAD || PROBE_FIXTURE_KIND == FIXTURE_LOAD_MISSING
 static void append_marker( const char *text )
 {
    const char *path = getenv( "PROBE_FIXTURE_MARKER" );
@@ -364,7 +408,18 @@ void retro_set_environment( retro_environment_t environment )
    unsigned int version = 0;
    unsigned int language = 99;
    struct retro_log_callback log_callback = { NULL };
+   enum retro_pixel_format format = RETRO_PIXEL_FORMAT_RGB565;
+   const char *directory = NULL;
    static const unsigned int rejected[] = {
+      RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, RETRO_ENVIRONMENT_SET_PIXEL_FORMAT,
+      RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS,
+      RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY,
+      RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY,
+      RETRO_ENVIRONMENT_SET_CONTROLLER_INFO,
+      RETRO_ENVIRONMENT_SET_MEMORY_MAPS,
+      RETRO_ENVIRONMENT_SET_MEMORY_MAPS | RETRO_ENVIRONMENT_EXPERIMENTAL,
+      RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS,
+      RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS | RETRO_ENVIRONMENT_EXPERIMENTAL,
       0, 15, 17, 69, 126, 0xffff
    };
    size_t index;
@@ -385,6 +440,9 @@ void retro_set_environment( retro_environment_t environment )
       if( environment( rejected[index], NULL ) )
          abort( );
    }
+   if( environment( RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format ) ||
+       environment( RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &directory ) )
+      abort( );
    if( !environment( RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2, &options ) )
       abort( );
 }
@@ -937,5 +995,498 @@ void retro_set_environment( retro_environment_t environment )
    if( result < 1.9L || result > 2.1L || environment == NULL ||
        !environment( RETRO_ENVIRONMENT_SET_CORE_OPTIONS, libm_only_definitions ) )
       abort( );
+}
+#endif
+
+#if PROBE_FIXTURE_KIND == FIXTURE_LOAD_OPTIONS || PROBE_FIXTURE_KIND == FIXTURE_LOAD_FULLPATH || \
+    PROBE_FIXTURE_KIND == FIXTURE_LOAD_ENV || PROBE_FIXTURE_KIND == FIXTURE_LOAD_FAILURE || \
+    PROBE_FIXTURE_KIND == FIXTURE_HANG_LOAD || PROBE_FIXTURE_KIND == FIXTURE_LOAD_MISSING
+static retro_environment_t load_environment;
+static retro_video_refresh_t load_video;
+static retro_audio_sample_t load_audio;
+static retro_audio_sample_batch_t load_batch;
+static retro_input_poll_t load_poll;
+static retro_input_state_t load_state;
+
+void retro_set_environment( retro_environment_t environment )
+{
+   load_environment = environment;
+}
+
+void retro_set_video_refresh( retro_video_refresh_t callback )
+{
+   load_video = callback;
+}
+
+void retro_set_audio_sample( retro_audio_sample_t callback )
+{
+   load_audio = callback;
+}
+
+void retro_set_audio_sample_batch( retro_audio_sample_batch_t callback )
+{
+   load_batch = callback;
+}
+
+void retro_set_input_poll( retro_input_poll_t callback )
+{
+   load_poll = callback;
+}
+
+void retro_set_input_state( retro_input_state_t callback )
+{
+   load_state = callback;
+}
+
+static bool load_frontend_ready( void )
+{
+   return load_environment != NULL && load_video != NULL &&
+      load_audio != NULL && load_batch != NULL &&
+      load_poll != NULL && load_state != NULL;
+}
+
+static void load_exercise_callbacks( void )
+{
+   static const int16_t samples[2] = { 1, -1 };
+
+   load_video( NULL, 320, 240, 640 );
+   load_audio( 1, -1 );
+   if( load_batch( samples, 2 ) != 2 )
+      abort( );
+   load_poll( );
+   if( load_state( 0, 1, 0, 0 ) != 0 )
+      abort( );
+}
+
+void retro_run( void )
+{
+   abort( );
+}
+#endif
+
+#if PROBE_FIXTURE_KIND == FIXTURE_LOAD_OPTIONS
+static struct retro_core_option_v2_definition load_definitions[] = {
+   {
+      "load_option", "Load option", NULL, "Load info", NULL, NULL,
+      { { "off", "Off" }, { "on", "On" } }, "on"
+   },
+   { NULL, NULL, NULL, NULL, NULL, NULL, { { NULL, NULL } }, NULL }
+};
+
+static struct retro_core_options_v2 load_options = { NULL, load_definitions };
+
+static void verify_content_matches_file( const struct retro_game_info *info )
+{
+   char buffer[64];
+   int descriptor;
+   ssize_t got;
+   size_t total = 0;
+
+   if( info == NULL || info->path == NULL || info->data == NULL ||
+       info->size == 0 || info->size > sizeof buffer )
+      abort( );
+   descriptor = open( info->path, O_RDONLY );
+   if( descriptor < 0 )
+      abort( );
+   while( total < info->size )
+   {
+      got = read( descriptor, buffer + total, info->size - total );
+      if( got <= 0 )
+      {
+         close( descriptor );
+         abort( );
+      }
+      total += (size_t)got;
+   }
+   if( read( descriptor, buffer, 1 ) != 0 )
+   {
+      close( descriptor );
+      abort( );
+   }
+   close( descriptor );
+   if( memcmp( buffer, info->data, info->size ) != 0 )
+      abort( );
+}
+
+void retro_init( void )
+{
+   if( !load_frontend_ready( ) )
+      abort( );
+   load_exercise_callbacks( );
+   append_marker( "init\n" );
+}
+
+void retro_get_system_info( struct retro_system_info *info )
+{
+   if( info == NULL )
+      abort( );
+   info->library_name = "load-options";
+   info->library_version = "1";
+   info->valid_extensions = "bin";
+   info->need_fullpath = false;
+   info->block_extract = false;
+}
+
+bool retro_load_game( const struct retro_game_info *info )
+{
+   if( !load_frontend_ready( ) )
+      abort( );
+   verify_content_matches_file( info );
+   if( !load_environment( RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2, &load_options ) )
+      abort( );
+   append_marker( "load\n" );
+   return true;
+}
+
+void retro_unload_game( void )
+{
+   append_marker( "unload\n" );
+}
+
+void retro_deinit( void )
+{
+   append_marker( "deinit\n" );
+}
+#endif
+
+#if PROBE_FIXTURE_KIND == FIXTURE_LOAD_FULLPATH
+void retro_init( void )
+{
+   if( !load_frontend_ready( ) )
+      abort( );
+   load_exercise_callbacks( );
+   append_marker( "init\n" );
+}
+
+void retro_get_system_info( struct retro_system_info *info )
+{
+   if( info == NULL )
+      abort( );
+   info->library_name = "load-fullpath";
+   info->library_version = "1";
+   info->valid_extensions = "bin";
+   info->need_fullpath = true;
+   info->block_extract = false;
+}
+
+bool retro_load_game( const struct retro_game_info *info )
+{
+   const char *expected_path = getenv( "PROBE_FIXTURE_CONTENT" );
+   int descriptor;
+
+   if( !load_frontend_ready( ) )
+      abort( );
+   if( info == NULL || info->path == NULL || expected_path == NULL ||
+       strcmp( info->path, expected_path ) != 0 ||
+       info->data != NULL || info->size != 0 )
+      abort( );
+   descriptor = open( info->path, O_RDONLY );
+   if( descriptor < 0 )
+      abort( );
+   close( descriptor );
+   append_marker( "load\n" );
+   return true;
+}
+
+void retro_unload_game( void )
+{
+   append_marker( "unload\n" );
+}
+
+void retro_deinit( void )
+{
+   append_marker( "deinit\n" );
+}
+#endif
+
+#if PROBE_FIXTURE_KIND == FIXTURE_LOAD_ENV
+static void expect_empty_directory( const char *path )
+{
+   DIR *directory;
+   struct dirent *entry;
+   struct stat metadata;
+
+   if( path == NULL || path[0] == '\0' )
+      abort( );
+   if( stat( path, &metadata ) != 0 || !S_ISDIR( metadata.st_mode ) )
+      abort( );
+   directory = opendir( path );
+   if( directory == NULL )
+      abort( );
+   while( ( entry = readdir( directory ) ) != NULL )
+   {
+      if( strcmp( entry->d_name, "." ) != 0 && strcmp( entry->d_name, ".." ) != 0 )
+      {
+         closedir( directory );
+         abort( );
+      }
+   }
+   closedir( directory );
+}
+
+static void write_fixture_file( const char *directory )
+{
+   size_t length = strlen( directory );
+   char *subdirectory = malloc( length + sizeof "/sub" );
+   char *path = malloc( length + sizeof "/sub/data.bin" );
+   int descriptor;
+
+   if( subdirectory == NULL || path == NULL )
+      abort( );
+   snprintf( subdirectory, length + sizeof "/sub", "%s/sub", directory );
+   if( mkdir( subdirectory, 0700 ) != 0 )
+      abort( );
+   snprintf( path, length + sizeof "/sub/data.bin", "%s/data.bin", subdirectory );
+   free( subdirectory );
+   descriptor = open( path, O_WRONLY | O_CREAT | O_EXCL, 0600 );
+   free( path );
+   if( descriptor < 0 )
+      abort( );
+   if( write( descriptor, "data", 4 ) != 4 )
+   {
+      close( descriptor );
+      abort( );
+   }
+   if( close( descriptor ) != 0 )
+      abort( );
+}
+
+void retro_init( void )
+{
+   if( !load_frontend_ready( ) )
+      abort( );
+   load_exercise_callbacks( );
+   append_marker( "init\n" );
+}
+
+void retro_get_system_info( struct retro_system_info *info )
+{
+   if( info == NULL )
+      abort( );
+   info->library_name = "load-env";
+   info->library_version = "1";
+   info->valid_extensions = "bin";
+   info->need_fullpath = false;
+   info->block_extract = false;
+}
+
+bool retro_load_game( const struct retro_game_info *info )
+{
+   const char *system_dir = NULL;
+   const char *save_dir = NULL;
+   const char *assets_dir = NULL;
+   enum retro_pixel_format format;
+
+   if( !load_frontend_ready( ) )
+      abort( );
+   if( info == NULL || info->path == NULL || info->data == NULL || info->size == 0 )
+      abort( );
+   if( load_environment( RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, NULL ) )
+      abort( );
+   format = RETRO_PIXEL_FORMAT_0RGB1555;
+   if( load_environment( RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format ) )
+      abort( );
+   format = (enum retro_pixel_format)3;
+   if( load_environment( RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format ) )
+      abort( );
+   format = RETRO_PIXEL_FORMAT_RGB565;
+   if( !load_environment( RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format ) )
+      abort( );
+   format = RETRO_PIXEL_FORMAT_XRGB8888;
+   if( !load_environment( RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &format ) )
+      abort( );
+   if( !load_environment( RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS, NULL ) )
+      abort( );
+   if( !load_environment( RETRO_ENVIRONMENT_SET_CONTROLLER_INFO, NULL ) )
+      abort( );
+   if( !load_environment( RETRO_ENVIRONMENT_SET_MEMORY_MAPS, NULL ) )
+      abort( );
+   if( !load_environment( RETRO_ENVIRONMENT_SET_MEMORY_MAPS | RETRO_ENVIRONMENT_EXPERIMENTAL, NULL ) )
+      abort( );
+   if( !load_environment( RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS, NULL ) )
+      abort( );
+   if( !load_environment( RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS | RETRO_ENVIRONMENT_EXPERIMENTAL, NULL ) )
+      abort( );
+   if( load_environment( RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, NULL ) )
+      abort( );
+   if( !load_environment( RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &system_dir ) )
+      abort( );
+   if( !load_environment( RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &save_dir ) )
+      abort( );
+   if( !load_environment( RETRO_ENVIRONMENT_GET_CORE_ASSETS_DIRECTORY, &assets_dir ) )
+      abort( );
+   if( system_dir == NULL || save_dir == NULL || assets_dir == NULL )
+      abort( );
+   if( strcmp( system_dir, save_dir ) != 0 || strcmp( system_dir, assets_dir ) != 0 )
+      abort( );
+   expect_empty_directory( system_dir );
+   append_marker( "dir=" );
+   append_marker( system_dir );
+   append_marker( "\n" );
+   write_fixture_file( system_dir );
+   append_marker( "load\n" );
+   return true;
+}
+
+void retro_unload_game( void )
+{
+   append_marker( "unload\n" );
+}
+
+void retro_deinit( void )
+{
+   append_marker( "deinit\n" );
+}
+#endif
+
+#if PROBE_FIXTURE_KIND == FIXTURE_LOAD_FAILURE
+static void write_failure_file( const char *directory )
+{
+   size_t length = strlen( directory );
+   char *path = malloc( length + sizeof "/leftover.dat" );
+   int descriptor;
+
+   if( path == NULL )
+      abort( );
+   snprintf( path, length + sizeof "/leftover.dat", "%s/leftover.dat", directory );
+   descriptor = open( path, O_WRONLY | O_CREAT | O_EXCL, 0600 );
+   free( path );
+   if( descriptor < 0 )
+      abort( );
+   if( write( descriptor, "x", 1 ) != 1 )
+   {
+      close( descriptor );
+      abort( );
+   }
+   if( close( descriptor ) != 0 )
+      abort( );
+}
+
+void retro_init( void )
+{
+   if( !load_frontend_ready( ) )
+      abort( );
+   load_exercise_callbacks( );
+   append_marker( "init\n" );
+}
+
+void retro_get_system_info( struct retro_system_info *info )
+{
+   if( info == NULL )
+      abort( );
+   info->library_name = "load-failure";
+   info->library_version = "1";
+   info->valid_extensions = "bin";
+   info->need_fullpath = false;
+   info->block_extract = false;
+}
+
+bool retro_load_game( const struct retro_game_info *info )
+{
+   const char *system_dir = NULL;
+
+   if( !load_frontend_ready( ) )
+      abort( );
+   if( info == NULL || info->path == NULL || info->data == NULL || info->size == 0 )
+      abort( );
+   if( !load_environment( RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &system_dir ) ||
+       system_dir == NULL )
+      abort( );
+   append_marker( "dir=" );
+   append_marker( system_dir );
+   append_marker( "\n" );
+   write_failure_file( system_dir );
+   append_marker( "load\n" );
+   return false;
+}
+
+void retro_unload_game( void )
+{
+   append_marker( "unload\n" );
+}
+
+void retro_deinit( void )
+{
+   append_marker( "deinit\n" );
+}
+#endif
+
+#if PROBE_FIXTURE_KIND == FIXTURE_HANG_LOAD
+void retro_init( void )
+{
+   if( !load_frontend_ready( ) )
+      abort( );
+   load_exercise_callbacks( );
+   append_marker( "init\n" );
+}
+
+void retro_get_system_info( struct retro_system_info *info )
+{
+   if( info == NULL )
+      abort( );
+   info->library_name = "hang-load";
+   info->library_version = "1";
+   info->valid_extensions = "bin";
+   info->need_fullpath = false;
+   info->block_extract = false;
+}
+
+bool retro_load_game( const struct retro_game_info *info )
+{
+   const char *system_dir = NULL;
+
+   if( !load_frontend_ready( ) )
+      abort( );
+   if( info == NULL || info->path == NULL )
+      abort( );
+   if( !load_environment( RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY, &system_dir ) ||
+       system_dir == NULL )
+      abort( );
+   append_marker( "dir=" );
+   append_marker( system_dir );
+   append_marker( "\n" );
+   for( ;; )
+      pause( );
+}
+
+void retro_unload_game( void )
+{
+   append_marker( "unload\n" );
+}
+
+void retro_deinit( void )
+{
+   append_marker( "deinit\n" );
+}
+#endif
+
+#if PROBE_FIXTURE_KIND == FIXTURE_LOAD_MISSING
+void retro_init( void )
+{
+   if( !load_frontend_ready( ) )
+      abort( );
+   load_exercise_callbacks( );
+   append_marker( "init\n" );
+}
+
+void retro_get_system_info( struct retro_system_info *info )
+{
+   if( info == NULL )
+      abort( );
+   info->library_name = "load-missing";
+   info->library_version = "1";
+   info->valid_extensions = "bin";
+   info->need_fullpath = false;
+   info->block_extract = false;
+}
+
+void retro_unload_game( void )
+{
+   append_marker( "unload\n" );
+}
+
+void retro_deinit( void )
+{
+   append_marker( "deinit\n" );
 }
 #endif
