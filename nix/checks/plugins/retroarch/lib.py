@@ -272,6 +272,23 @@ PROBED_CORE_OPTIONS = [
     },
 ]
 
+CONTENT_CORE_OPTIONS = [
+    {
+        "key": "load_option",
+        "origin": "probe",
+        "type": {"enum": ["off", "on"]},
+        "default": "on",
+        "metadata": {
+            "label": "Load option",
+            "description": "Load info",
+            "valueLabels": {
+                "off": "Off",
+                "on": "On",
+            },
+        },
+    }
+]
+
 EXPECTED_PROBED_PRESETS_DOCUMENT = {
     "schema": "nitropod.presets",
     "version": 1,
@@ -715,6 +732,33 @@ def check_probed_fixture_cores(ctx):
         ],
         "legacy core options",
     )
+    content_core_doc = load_json(
+        probed_root / "catalog" / "retroarch" / "cores" / "content_core-1.0.json",
+        "content core",
+    )
+    require_equal(
+        content_core_doc.get("options"),
+        CONTENT_CORE_OPTIONS,
+        "content core options",
+    )
+    path_content_core_doc = load_json(
+        probed_root / "catalog" / "retroarch" / "cores" / "path_content_core-1.0.json",
+        "path content core",
+    )
+    require_equal(
+        path_content_core_doc.get("options"),
+        CONTENT_CORE_OPTIONS,
+        "path content core options",
+    )
+    null_content_core_doc = load_json(
+        probed_root / "catalog" / "retroarch" / "cores" / "null_content_core-1.0.json",
+        "null content core",
+    )
+    require_equal(
+        null_content_core_doc.get("options"),
+        [],
+        "null content core options",
+    )
 
 
 def check_probed_cli_documents(ctx):
@@ -796,6 +840,9 @@ def run(ctx):
             "probedCore": True,
             "initCore": True,
             "zeroCore": True,
+            "contentCore": True,
+            "pathContentCore": True,
+            "nullContentCore": True,
             "noisyCore": True,
             "legacyCore": True,
             "optionsDocument": True,

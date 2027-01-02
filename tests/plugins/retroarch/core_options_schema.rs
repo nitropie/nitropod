@@ -226,6 +226,41 @@ fn core_options_schema_validates_good_documents_and_rejects_malformed_ones() {
 }
 
 #[test]
+fn core_options_schema_accepts_known_phases_and_rejects_invalid_phase() {
+    let base = parse(
+        r#"{
+          "schema": "nitropod.retroarch.core-options",
+          "version": 1,
+          "metadata": {"extraction": "probe"},
+          "categories": [],
+          "options": []
+        }"#,
+    )
+    .expect("phase base core-options JSON");
+    schema::validate_schema("retroarch-core-options", &base)
+        .expect("core-options document without phase must validate");
+    for phase in [
+        "retro_set_environment",
+        "retro_init",
+        "retro_load_game",
+        "none",
+    ] {
+        let document = mutated(&base, |document| {
+            field_mut(document, "metadata").insert("phase", Json::String(phase.to_string()));
+        });
+        schema::validate_schema("retroarch-core-options", &document)
+            .unwrap_or_else(|error| panic!("phase {}: {}", phase, error));
+    }
+    let invalid = mutated(&base, |document| {
+        field_mut(document, "metadata").insert("phase", Json::String("retro_deinit".to_string()));
+    });
+    assert!(
+        schema::validate_schema("retroarch-core-options", &invalid).is_err(),
+        "core-options schema accepted unknown phase"
+    );
+}
+
+#[test]
 fn retired_probe_schema_names_do_not_resolve() {
     for name in ["probe-output", "nitropod.retroarch.core-probe"] {
         assert!(schema::schema_text(name).is_err(), "{}", name);

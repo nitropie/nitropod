@@ -19,7 +19,16 @@
       "required": ["extraction"],
       "additionalProperties": { "type": "string" },
       "properties": {
-        "extraction": { "type": "string", "minLength": 1 }
+        "extraction": { "type": "string", "minLength": 1 },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "retro_set_environment",
+            "retro_init",
+            "retro_load_game",
+            "none"
+          ]
+        }
       }
     },
     "categories": {

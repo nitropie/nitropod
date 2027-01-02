@@ -31,8 +31,10 @@ without `--output`. At least one core-options file is required.
 `nitropod.retroarch.core-options` carries the options a core declares:
 `metadata`, `categories` and `options`. `metadata` is an object of string
 values. `extraction` is required and must be `probe`; the libretro probe also
-writes `callback` and `phase`. Other keys are free-form and are not
-interpreted.
+writes `callback` and `phase`. `phase` is optional; when present it is one of
+`retro_set_environment`, `retro_init`, `retro_load_game` or `none`, naming the
+phase that declared the captured options. Other keys are free-form and are
+not interpreted.
 
 Several core-options files are unioned in input order. A key declared by more
 than one file must have an identical definition in all of them, otherwise
@@ -46,6 +48,18 @@ default that is one of the option's values. A default that is `null`, empty or
 not among the values becomes the first value, and `merge-core` writes one note
 to stderr per such option, naming the core, the key, the declared default and
 the chosen value. An option with no values is an error.
+
+Cores normally declare their options in `retro_set_environment` or `retro_init`.
+A content-gated core declares them only during `retro_load_game`; probing such a
+core requires a content file. With content, the probe runs the environment
+setup, initialization, system information lookup, content load, unload after a
+successful load, and deinitialization phases, and never calls `retro_run`.
+Options declared during the load phase have `phase` set to `retro_load_game`.
+A failed content load is a probe failure and produces no core-options document.
+The probe answers the load-phase environment queries, including a temporary
+system, save and core-assets directory that exists only for the probe run and is
+removed afterwards. Without a content file the probe keeps its earlier
+environment and optional init phases.
 
 ## Core option exposure
 

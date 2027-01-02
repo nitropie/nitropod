@@ -363,6 +363,8 @@ let
 
   probeFixture = name: "${fixtures}/${name}.so";
 
+  probeContent = pkgs.writeText "nitropod-lib-check-content.bin" "probe content fixture\n";
+
   probedCore = mkRetroarchCore {
     name = "probed";
     release = "1.0";
@@ -488,6 +490,49 @@ let
     library = probeFixture "variables";
     supportedExtensions = [ ];
     probe = true;
+  };
+
+  contentCore = mkRetroarchCore {
+    name = "content_core";
+    release = "1.0";
+    metadata = {
+      displayName = "Content Fixture Core";
+    };
+    library = probeFixture "load_options";
+    supportedExtensions = [ ];
+    probe = {
+      enable = true;
+      content = probeContent;
+    };
+  };
+
+  pathContentCore = mkRetroarchCore {
+    name = "path_content_core";
+    release = "1.0";
+    metadata = {
+      displayName = "Path Content Fixture Core";
+    };
+    library = probeFixture "load_options";
+    supportedExtensions = [ ];
+    probe = {
+      enable = true;
+      allowInit = false;
+      content = ../../scripts.nix;
+    };
+  };
+
+  nullContentCore = mkRetroarchCore {
+    name = "null_content_core";
+    release = "1.0";
+    metadata = {
+      displayName = "Null Content Fixture Core";
+    };
+    library = probeFixture "zero";
+    supportedExtensions = [ ];
+    probe = {
+      enable = true;
+      content = null;
+    };
   };
 
   engineFlavorsCore = mkRetroarchCore {
@@ -916,6 +961,9 @@ let
       zeroCore
       noisyCore
       legacyCore
+      contentCore
+      pathContentCore
+      nullContentCore
     ];
     templates = [ probedTemplate ];
     presentations = [ probedPresentation ];
@@ -1770,6 +1818,63 @@ let
         probe = {
           enable = true;
           timeout = "10";
+        };
+      };
+    }
+    {
+      name = "probe content string";
+      args = {
+        probe = {
+          enable = true;
+          content = "/cores/content.bin";
+        };
+      };
+    }
+    {
+      name = "probe content integer";
+      args = {
+        probe = {
+          enable = true;
+          content = 1;
+        };
+      };
+    }
+    {
+      name = "probe content boolean";
+      args = {
+        probe = {
+          enable = true;
+          content = true;
+        };
+      };
+    }
+    {
+      name = "probe content plain attribute set";
+      args = {
+        probe = {
+          enable = true;
+          content = {
+            path = "/cores/content.bin";
+          };
+        };
+      };
+    }
+    {
+      name = "probe content list";
+      args = {
+        probe = {
+          enable = true;
+          content = [ "/cores/content.bin" ];
+        };
+      };
+    }
+    {
+      name = "probe content with allowInit";
+      args = {
+        probe = {
+          enable = true;
+          allowInit = true;
+          content = probeContent;
         };
       };
     }

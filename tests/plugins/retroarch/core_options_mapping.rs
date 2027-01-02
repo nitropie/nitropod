@@ -4,7 +4,7 @@ use crate::core_options_support;
 
 use nitropod::schema;
 
-use core_options_support::{core_options_with, json, merge_one, spec};
+use core_options_support::{core_options_with, json, merge_error, merge_one, spec};
 
 #[test]
 fn merge_core_maps_probe_metadata_labels_defaults_and_preserves_order() {
@@ -190,10 +190,24 @@ fn merge_core_accepts_every_probe_callback_shape() {
         ("SET_CORE_OPTIONS_V2", "retro_set_environment"),
         ("SET_CORE_OPTIONS_V2_INTL", "retro_set_environment"),
         ("SET_CORE_OPTIONS_V2", "retro_init"),
+        ("SET_CORE_OPTIONS_V2", "retro_load_game"),
     ] {
         let probe = core_options_with(callback, phase, "[]", options);
         let document = merge_one(&spec("[]", "{}"), &probe)
             .unwrap_or_else(|error| panic!("{} / {}: {}", callback, phase, error));
         assert_eq!(document, expected, "{} / {}", callback, phase);
     }
+}
+
+#[test]
+fn merge_core_rejects_invalid_probe_phase() {
+    let probe = core_options_with("SET_CORE_OPTIONS_V2", "retro_deinit", "[]", "[]");
+    let error = merge_error(&spec("[]", "{}"), &probe);
+    assert_eq!(error.code(), "invalid_document");
+    assert!(
+        error.message().contains("schema violation"),
+        "{}",
+        error.message()
+    );
+    assert!(error.message().contains("phase"), "{}", error.message());
 }

@@ -38,6 +38,7 @@ let
     escapeShellArg
     filter
     hasInfix
+    isDerivation
     length
     optionalAttrs
     optionalString
@@ -46,6 +47,7 @@ let
   inherit (builtins)
     isAttrs
     isBool
+    isPath
     typeOf
     ;
 
@@ -393,16 +395,37 @@ let
         enable = value;
         allowInit = false;
         timeout = 10;
+        content = null;
       }
     else if isAttrs value then
       let
-        object = ensureKeys context [ "enable" "allowInit" "timeout" ] (requireAttrs context value);
+        object = ensureKeys context [ "enable" "allowInit" "timeout" "content" ] (
+          requireAttrs context value
+        );
         enable = if object ? enable then requireBool "${context}.enable" object.enable else false;
         allowInit =
           if object ? allowInit then requireBool "${context}.allowInit" object.allowInit else false;
         timeout = if object ? timeout then requirePositiveInt "${context}.timeout" object.timeout else 10;
+        rawContent = if object ? content then object.content else null;
+        content =
+          if rawContent == null then
+            null
+          else if isPath rawContent || isDerivation rawContent then
+            "${rawContent}"
+          else
+            fail "${context}.content must be a path or derivation, got ${typeOf rawContent}";
       in
-      builtins.deepSeq [ enable allowInit timeout ] { inherit enable allowInit timeout; }
+      if allowInit && content != null then
+        fail "${context}.content cannot be combined with allowInit = true"
+      else
+        builtins.deepSeq [ enable allowInit timeout content ] {
+          inherit
+            enable
+            allowInit
+            timeout
+            content
+            ;
+        }
     else
       fail "${context} must be a boolean or attribute set, got ${typeOf value}";
 
@@ -858,12 +881,15 @@ let
       specFile = writeJson "nitropod-retroarch-core-${base.name'}-${base.release'}-spec.json" spec;
       probeBinary = "${probe}/bin/nitropod-libretro-probe";
       nitropodBinary = "${nitropod}/bin/nitropod";
+      contentArgument = optionalString (
+        probeOptions.content != null
+      ) " --content ${escapeShellArg probeOptions.content}";
       probedFile = pkgs.runCommand "nitropod-retroarch-core-${base.name'}-${base.release'}.json" { } ''
         set -euo pipefail
         export TMPDIR="$NIX_BUILD_TOP/tmp"
         mkdir -p "$TMPDIR/home" "$TMPDIR/config" "$TMPDIR/data" "$TMPDIR/cache" "$TMPDIR/state" "$TMPDIR/runtime"
         chmod 700 "$TMPDIR/runtime"
-        HOME="$TMPDIR/home" XDG_CONFIG_HOME="$TMPDIR/config" XDG_DATA_HOME="$TMPDIR/data" XDG_CACHE_HOME="$TMPDIR/cache" XDG_STATE_HOME="$TMPDIR/state" XDG_RUNTIME_DIR="$TMPDIR/runtime" ${escapeShellArg probeBinary} --timeout ${toString probeOptions.timeout}${optionalString probeOptions.allowInit " --allow-init"} --output "$TMPDIR/probe.json" ${escapeShellArg base.library'}
+        HOME="$TMPDIR/home" XDG_CONFIG_HOME="$TMPDIR/config" XDG_DATA_HOME="$TMPDIR/data" XDG_CACHE_HOME="$TMPDIR/cache" XDG_STATE_HOME="$TMPDIR/state" XDG_RUNTIME_DIR="$TMPDIR/runtime" ${escapeShellArg probeBinary} --timeout ${toString probeOptions.timeout}${optionalString probeOptions.allowInit " --allow-init"}${contentArgument} --output "$TMPDIR/probe.json" ${escapeShellArg base.library'}
         HOME="$TMPDIR/home" XDG_CONFIG_HOME="$TMPDIR/config" XDG_DATA_HOME="$TMPDIR/data" XDG_CACHE_HOME="$TMPDIR/cache" XDG_STATE_HOME="$TMPDIR/state" XDG_RUNTIME_DIR="$TMPDIR/runtime" ${escapeShellArg nitropodBinary} retroarch merge-core --output "$out" ${escapeShellArg "${specFile}"} "$TMPDIR/probe.json"
       '';
       optionRef =
